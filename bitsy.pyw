@@ -397,6 +397,11 @@ class Pet:
         self.follow = False
         self.stay = False
         self.home_l = None
+        self.sel = None
+        self.sel_start = None
+        self.lb_down = False
+        self.on_sel = False
+        self.dizzy_until = 0
         self.messages = []
         self.cfg = load_config()
         self.chat_q = queue.Queue()
@@ -451,11 +456,33 @@ class Pet:
             self.vx = self.vy = 0.0
         self.x = e.x_root - self.grab[0]
         self.y = e.y_root - self.grab[1]
+        self.track_spin(e.x_root, e.y_root)
+
+    def track_spin(self, x, y):
+        """Telt hoeveel rondjes je met hem draait (som van de draaihoeken)."""
+        prev = getattr(self, "spin_prev", None)
+        self.spin_prev = (x, y)
+        if prev is None:
+            return
+        dx, dy = x - prev[0], y - prev[1]
+        if dx * dx + dy * dy < 9:
+            return
+        ang = math.atan2(dy, dx)
+        last = getattr(self, "spin_ang", None)
+        self.spin_ang = ang
+        if last is None:
+            return
+        d = (ang - last + math.pi) % (2 * math.pi) - math.pi
+        self.spin_turn = getattr(self, "spin_turn", 0.0) * 0.998 + d
+        if abs(self.spin_turn) > 2.5 * 2 * math.pi:        # tweeënhalf rondje
+            self.dizzy_until = time.time() + 5
 
     def release(self, e):
         if self.pressed is None:
             return
         self.pressed = None
+        self.spin_prev = self.spin_ang = None
+        self.spin_turn = 0.0
         if not self.dragging:               # korte klik: commandomenu
             self.show_commands(e.x_root, e.y_root)
             return
@@ -620,9 +647,30 @@ class Pet:
             pass
         self.root.destroy()
 
+    def ground_y(self):
+        """Waar hij nu op staat: het selectievak of de taakbalk."""
+        if self.on_sel and self.sel and self.sel[0] <= self.cx <= self.sel[2]:
+            return float(self.sel[1] - HT)
+        return float(self.floor(self.nearest_mon(self.cx)))
+
     def airborne(self):
-        m = self.nearest_mon(self.cx)
-        return self.y < self.floor(m) - 0.5 or self.vy < 0
+        return self.y < self.ground_y() - 0.5 or self.vy < 0
+
+    def track_selection(self):
+        """Een selectievak (muis ingedrukt en slepen, niet op de pet)."""
+        down = key_down(0x01)
+        if down and not self.lb_down:
+            self.sel_start = None if (self.pressed or self.dragging) else cursor_pos()
+        if down and self.sel_start:
+            (x0, y0), (x1, y1) = self.sel_start, cursor_pos()
+            l, r, t, b = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+            self.sel = (l, t, r, b) if (r - l > 40 and b - t > 20) else None
+        if not down:
+            self.sel_start = None
+            self.sel = None
+        self.lb_down = down
+        if self.on_sel and not (self.sel and self.sel[0] <= self.cx <= self.sel[2]):
+            self.on_sel = False                 # vak weg of eraf gelopen: vallen
 
     # ----- signalen van buiten -----
     def check_signals(self):
@@ -789,6 +837,14 @@ class Pet:
             c.create_text((BX + col) * S, (PAD + row) * S, text=txt, fill=BODY,
                           font=("Segoe UI Symbol", 12, "bold"))
 
+        if "stars" in pose:                     # sterretjes rond zijn hoofd
+            for i in range(3):
+                a = pose["stars"] / 6 + i * 2 * math.pi / 3
+                sx = (BX + 7) * S + math.cos(a) * 7 * S
+                sy = (PAD - 1) * S + math.sin(a) * 1.5 * S
+                c.create_text(sx, sy, text="\u2726", fill="#F2C94C",
+                              font=("Segoe UI Symbol", 9, "bold"))
+
         if pose.get("sleep"):
             k = (self.tick // 15) % 3
             for n in range(k + 1):
@@ -812,6 +868,7 @@ class Pet:
             self.root.after(50, self.loop)
             return
 
+        self.track_selection()
         legs = "stand"
         extra = {}
         sway = 0.0
@@ -839,8 +896,12 @@ class Pet:
             else:
                 self.vx *= 0.94
                 self.vy = min(self.vy, 40)
+            prev_y = self.y
             self.x += self.vx
             self.y += self.vy
+            if (self.sel and self.vy > 0 and self.sel[0] <= self.cx <= self.sel[2]
+                    and prev_y <= self.sel[1] - HT <= self.y):
+                self.on_sel = True                  # landt op het selectievak
             # niet buiten de schermen vliegen
             lo, hi = self.mons[0].l, max(mm.r for mm in self.mons) - WT
             if self.x < lo or self.x > hi:
@@ -850,7 +911,7 @@ class Pet:
             if self.y < m.t - PAD * S:
                 self.y = float(m.t - PAD * S)
                 self.vy = 0.0
-            fl = self.floor(m)
+            fl = self.ground_y()
             if self.y >= fl - 0.5:
                 if self.chute or self.vy > 10:
                     self.land_t = 8
@@ -930,8 +991,16 @@ class Pet:
         if self.chute and not self.dragging and not self.airborne():
             self.chute = False
             self.vx = self.vy = 0.0
-            self.y = float(self.floor(self.nearest_mon(self.cx)))
+            self.y = self.ground_y()
             self.land_t = 8
+        if time.time() < self.dizzy_until:
+            k = (self.tick // 4) % 4
+            ex, ey = [(-1, 0), (0, -1), (1, 0), (0, 1)][k]
+            extra = dict(extra, eye_dx=ex, eye_dy=ey, stars=self.tick)
+            if not self.dragging and not self.airborne():
+                sway = math.sin(self.tick / 4) * 5          # waggelen
+                if self.state == "action":
+                    self.state = "idle"
         if getattr(self, "land_t", 0) > 0:
             self.land_t -= 1
             extra = dict(extra, crouch=1)
