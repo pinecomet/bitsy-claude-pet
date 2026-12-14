@@ -1,0 +1,894 @@
+"""Bitsy - Claude Pet: een klein oranje pixelbeestje dat over je bureaublad loopt.
+
+Bediening:
+  - kort klikken (of rechtermuisknop): commandomenu
+  - slepen: oppakken en gooien; valt hij van hoog, dan gaat zijn parachute open
+  - Ctrl+Alt+P: weggaan, of terugkomen als hij weg is
+  - dit bestand opnieuw starten terwijl hij draait: hij komt terug
+  - meldingen: stuur JSON {"title": ..., "text": ...} naar 127.0.0.1:47999,
+    dan zegt hij het in een tekstballon (klik op het kruisje om te sluiten)
+
+Hij loopt bovenop de taakbalk, wandelt over al je schermen en doet kunstjes.
+Alleen Windows; Python 3.8+ met tkinter (zit standaard in Python).
+"""
+import ctypes
+import json
+import math
+import random
+import socket
+import sys
+import tkinter as tk
+from ctypes import wintypes
+
+user32 = ctypes.windll.user32
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # echte pixels op elk scherm
+except Exception:
+    pass
+
+PORT = 47999  # om te zien of de pet al draait
+G = 1.6       # zwaartekracht (hoger = valt sneller)
+
+# ---------- uiterlijk ----------
+S = 5                # grootte van één pixel
+BODY = "#D97757"
+DARK = "#B85F42"
+EYE = "#1B1B1B"
+CLOTH = "#F3EEE3"
+STRIPE = "#D97757"
+LINE = "#8A8A8A"
+KEY = "#FF00FE"      # deze kleur is doorzichtig (en klik-door)
+
+COLS = 20            # breedte van het venster in pixels-van-de-pet
+BX = 3               # lijf begint op kolom 3
+BASE = [
+    "##########",
+    "##e####e##",
+    "##e####e##",
+    "##############",
+    "##############",
+    "##########",
+    "ssssssssss",
+]
+OFFS = [2, 2, 2, 0, 0, 2, 2]  # inspringing per rij
+LEGS = {
+    "stand": ["..#.#....#.#..", "..#.#....#.#.."],
+    "walk1": [".#..#....#..#.", ".#..#....#..#."],
+    "walk2": ["...#.#..#.#...", "...#.#..#.#..."],
+    "sit":   ["..............", ".............."],
+}
+CANOPY = [
+    ".......wwrrww.......",
+    "....wwwwrrrrwwww....",
+    "..wwwwwrrrrrrwwwww..",
+    ".wwwwwwrrrrrrwwwwww.",
+    "wwwwwwwrrrrrrwwwwwww",
+    "w.ww.www.rr.www.ww.w",
+]
+CANOPY_ROWS = 6
+STRING_ROWS = 4
+PAD = CANOPY_ROWS + STRING_ROWS            # rijen boven het lijf
+BODY_ROWS = len(BASE) + 2
+WT = COLS * S
+HT = (PAD + BODY_ROWS) * S
+
+
+SHADE = "#C2654A"   # achterkant (schaduw)
+STICK = "#9A9A9A"
+STRAW = "#E2B24E"
+DUST = "#BDBDBD"
+
+
+def body_cells(pose, face):
+    """Geeft (kolom, rij, kleur) in lijf-coordinaten (kolom 0..13, rij 0..8).
+    face = -1 (kijkt naar links) of 1 (naar rechts)."""
+    cells = []
+    crouch = pose.get("crouch", 0)          # 0..2: zakt door de knieen
+    stretch = pose.get("stretch", 0)        # 0..1: rekt zich uit
+    shift = crouch - stretch
+
+    def back(col):  # achterkant iets donkerder, voor diepte
+        return (face < 0 and col >= 10) or (face > 0 and col <= 3)
+
+    arms = {-1: pose.get("arm_front", 0), 1: pose.get("arm_back", 0)}
+    if face > 0:
+        arms = {1: pose.get("arm_front", 0), -1: pose.get("arm_back", 0)}
+    # hoofd/lijf
+    for r in range(7):
+        rr = r + shift
+        if r in (3, 4):
+            cols = range(2, 12)
+        else:
+            cols = range(2, 12)
+        for c in cols:
+            if r == 6:
+                color = DARK
+            else:
+                color = SHADE if back(c) else BODY
+            cells.append((c, rr, color))
+    # armen (links = kolom 0-1, rechts = kolom 12-13); waarde = hoeveel rijen omhoog
+    ARM = {0: [(0, 3), (1, 3), (0, 4), (1, 4)],          # rust
+           1: [(0, 3), (1, 3), (-1, 2), (0, 2)],          # half omhoog
+           2: [(1, 3), (0, 2), (-1, 1), (-2, 0)],         # schuin omhoog
+           3: [(1, 3), (0, 2), (0, 1), (0, 0)]}           # recht omhoog
+    for side in (-1, 1):
+        for c, r in ARM[arms[side]]:
+            if side > 0:
+                c = 13 - c
+            cells.append((c, r + shift, SHADE if back(c) else BODY))
+    # ogen
+    ex = pose.get("eye_dx", face)
+    ey = pose.get("eye_dy", 0)
+    if pose.get("sleep"):
+        eye_rows = []
+    elif pose.get("blink"):
+        eye_rows = [2]
+    else:
+        eye_rows = [1, 2]
+    for c in (4, 9):
+        for r in eye_rows:
+            cells.append((c + ex, r + ey + shift, EYE))
+    if pose.get("sleep"):
+        for c in (4, 9):
+            cells.append((c + ex, 2 + shift, DARK))
+    # pootjes (onderkant blijft op de grond)
+    legs = LEGS[pose.get("legs", "stand")]
+    n = 2 - crouch + stretch
+    leg_rows = ([legs[0]] * max(0, n - 2) + legs)[-n:] if n > 0 else []
+    for k, row in enumerate(leg_rows):
+        r = 9 - len(leg_rows) + k
+        for c, ch in enumerate(row):
+            if ch == "#":
+                cells.append((c, r, SHADE if back(c) else BODY))
+    # spullen (bezem, stofwolkjes, ...) in lijf-coordinaten voor face = -1
+    for c, r, color in pose.get("props", []):
+        cells.append((c if face < 0 else 13 - c, r, color))
+    hop = pose.get("hop", 0)
+    return [(c, r - hop, color) for c, r, color in cells]
+
+
+def broom(frame):
+    """Bezem voor de pet (aan de linkerkant; wordt gespiegeld als hij rechts kijkt)."""
+    if frame == 0:
+        stick = [(-1, 4), (-1, 5), (-2, 6), (-2, 7)]
+        straw = [(-3, 8), (-2, 8), (-1, 8)]
+    else:
+        stick = [(-1, 4), (-2, 5), (-2, 6), (-3, 7)]
+        straw = [(-3, 8), (-2, 8)]
+    return [(c, r, STICK) for c, r in stick] + [(c, r, STRAW) for c, r in straw]
+
+
+# animaties: functie(t, pet) -> pose-dict, of None als hij klaar is
+def act_sweep(t, pet):
+    if t > 180:
+        return None
+    f = (t // 8) % 2
+    props = broom(f)
+    if t % 16 < 6:   # stofwolkje
+        props += [(-4 - (t % 16) // 3, 8 - (t % 16) // 3, DUST)]
+    if not pet.stay:
+        pet.x += 0.4 * pet.dir
+    return {"legs": "walk1" if f else "walk2", "arm_front": 0, "props": props}
+
+
+def act_wave(t, pet):
+    if t > 70:
+        return None
+    return {"arm_front": 3 if (t // 6) % 2 else 2, "blink": t % 30 > 26}
+
+
+def act_look(t, pet):
+    if t > 110:
+        return None
+    if t < 30:
+        return {"eye_dx": -1}
+    if t < 60:
+        return {"eye_dx": 1}
+    if t < 90:
+        return {"eye_dx": 0, "eye_dy": -1, "text": (15, -2, "?")}
+    return {"eye_dx": 0}
+
+
+def act_dance(t, pet):
+    if t > 140:
+        return None
+    beat = (t // 8) % 4
+    if t % 16 == 0:
+        pet.dir *= -1
+    return {"hop": 1 if beat in (1, 3) else 0,
+            "legs": "walk1" if beat % 2 else "walk2",
+            "arm_front": 3 if beat < 2 else 0, "arm_back": 0 if beat < 2 else 3,
+            "text": (15 if beat < 2 else -2, -2 - beat % 2, "\u266a")}
+
+
+def act_stretch(t, pet):
+    if t > 90:
+        return None
+    if t < 20:
+        return {"crouch": 1}
+    if t < 60:
+        return {"stretch": 1, "arm_front": 3, "arm_back": 3, "blink": True}
+    return {}
+
+
+def act_jumpjacks(t, pet):
+    if t > 96:
+        return None
+    up = (t // 12) % 2
+    return {"hop": 2 if up else 0, "arm_front": 3 if up else 0,
+            "arm_back": 3 if up else 0, "legs": "walk1" if up else "stand"}
+
+
+def act_sneeze(t, pet):
+    if t > 60:
+        return None
+    if t < 30:
+        return {"crouch": 1, "blink": t > 12, "eye_dy": 0}
+    if t < 38:
+        return {"stretch": 1, "text": (-3, 3, "!"),
+                "props": [(-2, 3, DUST), (-3, 2, DUST), (-3, 4, DUST)]}
+    return {}
+
+
+ACTION_NAMES = {"sweep": "Vegen", "wave": "Zwaaien", "look": "Rondkijken",
+                "dance": "Dansen", "stretch": "Uitrekken",
+                "jumpjacks": "Jumping jacks", "sneeze": "Niezen"}
+
+ACTIONS = {"sweep": act_sweep, "wave": act_wave, "look": act_look,
+           "dance": act_dance, "stretch": act_stretch,
+           "jumpjacks": act_jumpjacks, "sneeze": act_sneeze}
+
+
+# ---------- schermen ----------
+class Mon:
+    def __init__(self, l, t, r, b):
+        self.l, self.t, self.r, self.b = l, t, r, b
+
+
+def monitors():
+    res = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC,
+                              ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    def cb(h, dc, rect, lp):
+        r = rect.contents
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        bottom = r.bottom
+        if user32.GetMonitorInfoW(h, ctypes.byref(mi)):
+            bottom = mi.rcWork.bottom   # bovenkant van de taakbalk
+        res.append(Mon(r.left, r.top, r.right, bottom))
+        return 1
+    user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    if not res:
+        res.append(Mon(0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)))
+    return sorted(res, key=lambda m: m.l)
+
+
+def cursor_pos():
+    p = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
+def key_down(vk):
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+# ---------- de pet ----------
+class Pet:
+    def __init__(self, server):
+        self.server = server
+        self.root = tk.Tk()
+        self.root.overrideredirect(True)
+        self.root.attributes("-topmost", True)
+        self.root.config(bg=KEY)
+        self.root.attributes("-transparentcolor", KEY)
+        self.c = tk.Canvas(self.root, width=WT, height=HT, bg=KEY,
+                           highlightthickness=0, bd=0)
+        self.c.pack()
+        self.root.update_idletasks()
+        self.hwnd = user32.GetAncestor(self.root.winfo_id(), 2)
+
+        self.mons = monitors()
+        m = self.mons[0]
+        self.x = float(random.randint(m.l + 50, m.r - WT - 50))
+        self.y = float(m.t - HT)          # hij komt binnen met parachute
+        self.vx = self.vy = 0.0
+        self.chute = False
+        self.dir = random.choice([-1, 1])
+        self.state = "walk"
+        self.timer = random.randint(60, 200)
+        self.tick = 0
+        self.blink = 0
+        self.dragging = False
+        self.asleep = False
+        self.leaving = False
+        self.hidden = False
+        self.hotkey_was = False
+        self.last_drag = None
+        self.action = None
+        self.act_t = 0
+        self.pressed = None
+        self.target_x = None
+        self.follow = False
+        self.stay = False
+        self.home_l = None
+        self.messages = []
+        self.bubble = None
+
+        self.c.bind("<ButtonPress-1>", self.press)
+        self.c.bind("<B1-Motion>", self.drag)
+        self.c.bind("<ButtonRelease-1>", self.release)
+        self.c.bind("<Button-3>", lambda e: self.show_commands(e.x_root, e.y_root))
+
+        self.loop()
+        self.root.mainloop()
+
+    # ----- schermhulp -----
+    def mon_at(self, cx):
+        for m in self.mons:
+            if m.l <= cx < m.r:
+                return m
+        return None
+
+    def nearest_mon(self, cx):
+        return self.mon_at(cx) or min(
+            self.mons, key=lambda m: min(abs(cx - m.l), abs(cx - m.r)))
+
+    def floor(self, m):
+        return m.b - HT
+
+    @property
+    def cx(self):
+        return self.x + WT / 2
+
+    # ----- muis -----
+    def press(self, e):
+        if self.hidden:
+            return
+        self.pressed = (e.x_root, e.y_root)
+        self.grab = (e.x_root - self.x, e.y_root - self.y)
+
+    def drag(self, e):
+        if self.pressed is None:
+            return
+        if not self.dragging:
+            px, py = self.pressed
+            if abs(e.x_root - px) + abs(e.y_root - py) < 6:
+                return                      # nog een klik, geen sleep
+            self.dragging = True
+            self.asleep = False
+            self.chute = False
+            self.target_x = None
+            self.last_drag = (self.x, self.y)
+            self.vx = self.vy = 0.0
+        self.x = e.x_root - self.grab[0]
+        self.y = e.y_root - self.grab[1]
+
+    def release(self, e):
+        if self.pressed is None:
+            return
+        self.pressed = None
+        if not self.dragging:               # korte klik: commandomenu
+            self.show_commands(e.x_root, e.y_root)
+            return
+        self.dragging = False
+        self.vx = max(-25, min(25, self.vx))
+        self.vy = max(-25, min(25, self.vy))
+        self.state = "walk"
+
+    # ----- commandomenu -----
+    def show_commands(self, x, y):
+        m = tk.Menu(self.root, tearoff=0, font=("Segoe UI", 10))
+        here = self.nearest_mon(self.cx)
+        m.add_command(label="Kom naar mij", command=self.cmd_come)
+        self.v_follow = tk.BooleanVar(value=self.follow)
+        m.add_checkbutton(label="Volg mijn muis", variable=self.v_follow,
+                          command=lambda: self.cmd_follow(self.v_follow.get()))
+        m.add_command(label="Spring", command=lambda: self.jump(17))
+        m.add_separator()
+
+        sm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        n = len(self.mons)
+        names = []
+        for k, mon in enumerate(self.mons):
+            where = "links" if k == 0 else ("rechts" if k == n - 1 else "midden")
+            names.append(f"scherm {k + 1} ({where})" if n > 1 else "scherm 1")
+        cur = next((k for k, mon in enumerate(self.mons) if mon.l == self.home_l), -1)
+        self.v_home = tk.IntVar(value=cur)
+        sm.add_radiobutton(label="Loop over alle schermen", variable=self.v_home, value=-1,
+                           command=lambda: self.cmd_home_screen(None))
+        for k, mon in enumerate(self.mons):
+            sm.add_radiobutton(label="Blijf op " + names[k], variable=self.v_home, value=k,
+                               command=lambda mm=mon: self.cmd_home_screen(mm))
+        if n > 1:
+            sm.add_separator()
+            for k, mon in enumerate(self.mons):
+                is_here = mon.l == here.l
+                sm.add_command(label=("Even naar " + names[k]) + ("  (hier ben ik)" if is_here else ""),
+                               command=lambda mm=mon: self.cmd_goto_screen(mm),
+                               state="disabled" if is_here else "normal")
+        m.add_cascade(label="Schermen", menu=sm)
+
+        self.v_stay = tk.BooleanVar(value=self.stay)
+        m.add_checkbutton(label="Blijf hier staan", variable=self.v_stay,
+                          command=lambda: self.cmd_stay(self.v_stay.get()))
+        m.add_command(label="Ga zitten", command=self.cmd_sit)
+        m.add_command(label="Wakker worden" if self.asleep else "Ga slapen",
+                      command=self.toggle_sleep)
+
+        am = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        am.add_command(label="Verrassing!", command=lambda: self.start_action())
+        for key, label in ACTION_NAMES.items():
+            am.add_command(label=label, command=lambda k=key: self.start_action(k))
+        m.add_cascade(label="Doe een kunstje", menu=am)
+        m.add_separator()
+        if self.bubble is not None or self.messages:
+            m.add_command(label="Alle meldingen sluiten", command=self.clear_messages)
+        m.add_command(label="Ga weg  (Ctrl+Alt+P)", command=self.leave)
+        m.add_command(label="Sluiten", command=self.quit)
+        m.tk_popup(x, y)
+
+    def cmd_come(self):
+        mx, _ = cursor_pos()
+        self.follow = False
+        self.goto(mx)
+
+    def cmd_follow(self, on):
+        self.follow = on
+        if not on:
+            self.target_x = None
+
+    def cmd_home_screen(self, mon):
+        """Blijf op dit scherm (mon), of loop overal (None)."""
+        self.home_l = mon.l if mon else None
+        if mon and self.nearest_mon(self.cx).l != mon.l:
+            self.follow = False
+            self.goto((mon.l + mon.r) / 2)
+
+    def cmd_goto_screen(self, mon):
+        """Even naar een ander scherm; 'blijf op' gaat dan uit."""
+        self.follow = False
+        self.home_l = None
+        self.goto((mon.l + mon.r) / 2)
+
+    def cmd_stay(self, on):
+        self.stay = on
+        if on:
+            self.target_x = None
+            self.follow = False
+            self.state, self.timer = "idle", 120
+
+    def cmd_sit(self):
+        self.asleep = False
+        self.target_x = None
+        self.state, self.timer = "sit", 600
+
+    def goto(self, x):
+        self.asleep = False
+        lo = self.mons[0].l + WT / 2
+        hi = max(m.r for m in self.mons) - WT / 2
+        self.target_x = max(lo, min(x, hi))
+        self.state = "goto"
+
+    # ----- acties -----
+    def jump(self, power):
+        if not self.airborne():
+            self.vy = -power
+            self.asleep = False
+            self.state = "walk"
+
+    def toggle_sleep(self):
+        self.asleep = not self.asleep
+        self.state = "sleep" if self.asleep else "walk"
+
+    def leave(self):
+        if self.hidden or self.leaving:
+            return
+        self.leaving = True
+        self.asleep = False
+        left_edge = self.mons[0].l
+        right_edge = max(m.r for m in self.mons)
+        self.dir = -1 if self.cx - left_edge < right_edge - self.cx else 1
+
+    def come_back(self):
+        if not self.hidden:
+            if self.leaving:
+                self.leaving = False
+            return
+        self.mons = monitors()
+        mx, my = cursor_pos()
+        m = self.nearest_mon(mx)
+        self.x = float(max(m.l, min(mx - WT / 2, m.r - WT)))
+        self.y = float(m.t - HT)
+        self.vx, self.vy = 0.0, 0.0
+        self.chute = False
+        self.hidden = False
+        self.leaving = False
+        self.state = "walk"
+        self.root.deiconify()
+        self.root.attributes("-topmost", True)
+
+    def quit(self):
+        try:
+            self.server.close()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    def airborne(self):
+        m = self.nearest_mon(self.cx)
+        return self.y < self.floor(m) - 0.5 or self.vy < 0
+
+    # ----- signalen van buiten -----
+    def check_signals(self):
+        down = key_down(0x11) and key_down(0x12) and key_down(0x50)  # Ctrl+Alt+P
+        if down and not self.hotkey_was:
+            if self.hidden:
+                self.come_back()
+            else:
+                self.leave()
+        self.hotkey_was = down
+        while True:
+            try:
+                conn, _ = self.server.accept()
+            except (BlockingIOError, OSError):
+                break
+            data = b""
+            try:
+                conn.setblocking(True)
+                conn.settimeout(0.5)
+                while len(data) < 65536:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+            except OSError:
+                pass
+            finally:
+                conn.close()
+            self.come_back()
+            if data.strip():
+                try:
+                    msg = json.loads(data.decode("utf-8", "replace"))
+                except ValueError:
+                    msg = {"text": data.decode("utf-8", "replace")}
+                self.say(msg.get("title", ""), msg.get("text", ""))
+
+    # ----- tekstballon -----
+    def say(self, title, text):
+        text = " ".join(str(text).split())
+        if len(text) > 140:
+            text = text[:137] + "..."
+        self.messages.append((str(title), text))
+        if not self.dragging and not self.asleep and not self.airborne():
+            self.start_action("wave")
+        if self.bubble is None:
+            self.next_message()
+
+    def next_message(self):
+        if self.bubble is not None:
+            self.bubble.destroy()
+            self.bubble = None
+        if not self.messages:
+            return
+        title, text = self.messages.pop(0)
+        self.asleep = False
+        b = tk.Toplevel(self.root)
+        b.overrideredirect(True)
+        b.attributes("-topmost", True)
+        b.config(bg=KEY)
+        b.attributes("-transparentcolor", KEY)
+        cv = tk.Canvas(b, bg=KEY, highlightthickness=0, bd=0)
+        cv.pack()
+        pad, tail = 8, 9
+        items = []
+        y = pad
+        if title:
+            t = cv.create_text(pad, y, text=title, anchor="nw", width=210,
+                               fill=BODY, font=("Segoe UI", 8, "bold"))
+            items.append(t)
+            y = cv.bbox(t)[3] + 2
+        t = cv.create_text(pad, y, text=text or "...", anchor="nw", width=210,
+                           fill="#1B1B1B", font=("Segoe UI", 9))
+        items.append(t)
+        x1 = max(cv.bbox(i)[2] for i in items) + pad
+        y1 = cv.bbox(t)[3] + pad
+        w, h = max(x1, 70) + 14, y1 + tail
+        r = 10
+        box = [r, 0, w - r, 0, w, 0, w, r, w, y1 - r, w, y1, w - r, y1,
+               w // 2 + 10, y1, w // 2, y1 + tail, w // 2 - 6, y1,
+               r, y1, 0, y1, 0, y1 - r, 0, r, 0, 0]
+        cv.create_polygon(box, smooth=True, fill="#FFFFFF", outline=BODY, width=2)
+        for i in items:
+            cv.tag_raise(i)
+        x = cv.create_text(w - 9, 8, text="\u2715", fill="#8A8A8A",
+                           font=("Segoe UI", 7, "bold"))
+        cv.tag_bind(x, "<Enter>", lambda e: cv.itemconfig(x, fill=BODY))
+        cv.tag_bind(x, "<Leave>", lambda e: cv.itemconfig(x, fill="#8A8A8A"))
+        cv.config(width=w + 2, height=h + 2, cursor="hand2")
+        cv.bind("<Button-1>", lambda e: self.next_message())   # klik = sluiten
+        cv.bind("<Button-3>", lambda e: self.clear_messages())
+        self.bubble = b
+        self.bubble_size = (w + 2, h + 2)
+        self.bubble_until = self.tick + max(240, 8 * len(text))  # ~8 s of langer
+        hwnd = user32.GetAncestor(b.winfo_id(), 2)
+        self.bubble_hwnd = hwnd
+
+    def clear_messages(self):
+        self.messages.clear()
+        self.next_message()
+
+    def place_bubble(self, px, py):
+        if self.bubble is None:
+            return
+        if self.tick >= self.bubble_until:
+            self.next_message()
+            if self.bubble is None:
+                return
+        w, h = self.bubble_size
+        m = self.nearest_mon(self.cx)
+        bx = int(max(m.l, min(px + WT // 2 - w // 2, m.r - w)))
+        by = int(py + (PAD - 1) * S - h)
+        if self.chute:
+            by = int(py - h + S)
+        by = max(m.t, by)
+        self.bubble.geometry(f"+{bx}+{by}")
+        if self.tick % 10 == 0:
+            user32.SetWindowPos(self.bubble_hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+
+    # ----- tekenen -----
+    def draw(self, pose):
+        c = self.c
+        c.delete("all")
+
+        def px(col, row, color):
+            x0, y0 = col * S, row * S
+            c.create_rectangle(x0, y0, x0 + S, y0 + S, fill=color, outline=color)
+
+        if self.chute:
+            for j, row in enumerate(CANOPY):
+                for i, ch in enumerate(row):
+                    if ch != ".":
+                        px(i, j, CLOTH if ch == "w" else STRIPE)
+            top = CANOPY_ROWS * S
+            arm_y = (PAD + 1) * S + S // 2
+            for cx_, bx in ((S // 2, BX * S + S // 2), (6 * S, (BX + 3) * S),
+                            (14 * S, (BX + 11) * S), (WT - S // 2, (BX + 13) * S + S // 2)):
+                c.create_line(cx_, top, bx, arm_y, fill=LINE, width=2)
+
+        for col, row, color in body_cells(pose, self.dir):
+            if -BX <= col < COLS - BX:
+                px(BX + col, PAD + row, color)
+
+        if "text" in pose:
+            col, row, txt = pose["text"]
+            c.create_text((BX + col) * S, (PAD + row) * S, text=txt, fill=BODY,
+                          font=("Segoe UI Symbol", 12, "bold"))
+
+        if pose.get("sleep"):
+            k = (self.tick // 15) % 3
+            for n in range(k + 1):
+                c.create_text((BX + 11) * S + n * S, (PAD - n) * S,
+                              text="z", fill=BODY, font=("Consolas", 9 + n * 3, "bold"))
+
+    def start_action(self, name=None):
+        self.asleep = False
+        self.action = name or random.choice(list(ACTIONS))
+        self.act_t = 0
+        self.state = "action"
+
+    # ----- hoofdlus -----
+    def loop(self):
+        self.tick += 1
+        self.check_signals()
+        if self.tick % 150 == 0:
+            self.mons = monitors()
+
+        if self.hidden:
+            self.root.after(50, self.loop)
+            return
+
+        legs = "stand"
+        extra = {}
+        sway = 0.0
+        cx_before = self.cx
+        m = self.nearest_mon(self.cx)
+        fl = self.floor(m)
+
+        if self.dragging:
+            lx, ly = self.last_drag
+            self.vx = 0.6 * self.vx + 0.4 * (self.x - lx)
+            self.vy = 0.6 * self.vy + 0.4 * (self.y - ly)
+            self.last_drag = (self.x, self.y)
+            flap = (self.tick // 4) % 2
+            legs = "walk1" if flap else "walk2"   # spartelen
+            extra = {"arm_front": 3 if flap else 1, "arm_back": 1 if flap else 3}
+            self.action = None
+        elif self.airborne():
+            self.vy += G
+            if self.vy > 22 and not self.chute and fl - self.y > 180:  # eerst vrije val
+                self.chute = True
+            if self.chute:
+                self.vy = min(self.vy, 5.0)
+                self.vx *= 0.85
+                sway = math.sin(self.tick / 12) * 8
+            else:
+                self.vx *= 0.94
+                self.vy = min(self.vy, 40)
+            self.x += self.vx
+            self.y += self.vy
+            # niet buiten de schermen vliegen
+            lo, hi = self.mons[0].l, max(mm.r for mm in self.mons) - WT
+            if self.x < lo or self.x > hi:
+                self.x = max(lo, min(self.x, hi))
+                self.vx = -self.vx * 0.5
+            m = self.nearest_mon(self.cx)
+            if self.y < m.t - PAD * S:
+                self.y = float(m.t - PAD * S)
+                self.vy = 0.0
+            fl = self.floor(m)
+            if self.y >= fl - 0.5:
+                if self.chute or self.vy > 10:
+                    self.land_t = 8
+                self.y = float(fl)
+                self.vx = self.vy = 0.0
+                self.chute = False
+            legs = "stand" if self.chute else ("walk1" if self.vy < 0 else "stand")
+            if self.chute:
+                extra = {"arm_front": 2, "arm_back": 2}
+            elif self.vy > 8:
+                extra = {"arm_front": 3, "arm_back": 3}
+        elif self.leaving:
+            legs = self.walk(3.0, leaving=True)
+        elif not self.asleep and (self.follow or self.target_x is not None):
+            if self.follow:
+                mx, _ = cursor_pos()
+                lo = self.mons[0].l + WT / 2
+                hi = max(m.r for m in self.mons) - WT / 2
+                self.target_x = max(lo, min(mx, hi))
+            d = self.target_x - self.cx
+            if abs(d) < 4 or (self.follow and abs(d) < 30):
+                if not self.follow:
+                    self.target_x = None
+                    self.state, self.timer = "idle", random.randint(90, 200)
+                self.dir = 1 if d > 0 else -1 if d < 0 else self.dir
+            else:
+                self.dir = 1 if d > 0 else -1
+                legs = self.walk(min(3.0, max(1.5, abs(d) / 20)), goto=True)
+        elif not self.asleep:
+            here = self.nearest_mon(self.cx)
+            if self.home_l is not None and here.l != self.home_l and not self.stay:
+                home = next((mm for mm in self.mons if mm.l == self.home_l), None)
+                if home is None:
+                    self.home_l = None
+                else:
+                    self.goto((home.l + home.r) / 2)   # terug naar zijn eigen scherm
+            self.timer -= 1
+            if self.timer <= 0:
+                kinds, weights = ["walk", "idle", "sit", "action"], [5, 2, 2, 3]
+                if self.stay:
+                    kinds, weights = ["idle", "sit", "action"], [3, 2, 3]
+                self.state = random.choices(kinds, weights)[0]
+                self.timer = random.randint(60, 240)
+                if self.state == "action":
+                    self.start_action()
+                if self.state == "walk" and random.random() < 0.4:
+                    self.dir *= -1
+                if random.random() < 0.08:
+                    self.jump(17)
+            if self.state == "walk":
+                legs = self.walk(1.5)
+            elif self.state == "sit":
+                extra = {"crouch": 2}
+            elif self.state == "action":
+                self.timer = max(self.timer, 2)
+                pose = ACTIONS[self.action](self.act_t, self)
+                self.act_t += 1
+                if pose is None:
+                    self.state, self.timer = "walk", random.randint(60, 200)
+                else:
+                    legs = pose.pop("legs", legs)
+                    extra = pose
+
+        if self.hidden:
+            self.root.after(50, self.loop)
+            return
+
+        # nooit per ongeluk van zijn eigen scherm af (tijdens vegen, dansen, ...)
+        if (self.home_l is not None and self.target_x is None and not self.dragging
+                and not self.leaving):
+            home = next((mm for mm in self.mons if mm.l == self.home_l), None)
+            if home and home.l <= cx_before < home.r and not (home.l <= self.cx < home.r):
+                self.x = float(max(home.l, min(self.x, home.r - WT)))
+                self.dir *= -1
+
+        # geland? dan parachute weg en even door de knieen
+        if self.chute and not self.dragging and not self.airborne():
+            self.chute = False
+            self.vx = self.vy = 0.0
+            self.y = float(self.floor(self.nearest_mon(self.cx)))
+            self.land_t = 8
+        if getattr(self, "land_t", 0) > 0:
+            self.land_t -= 1
+            extra = dict(extra, crouch=1)
+
+        if self.blink > 0:
+            self.blink -= 1
+        elif random.random() < 0.01:
+            self.blink = 6
+
+        if self.asleep:
+            self.draw({"crouch": 2, "sleep": True})
+        else:
+            pose = {"legs": legs, "blink": self.blink > 0}
+            pose.update(extra)
+            self.draw(pose)
+        dy = 0
+        self.root.geometry(f"{WT}x{HT}+{int(self.x + sway)}+{int(self.y) + dy}")
+        self.place_bubble(self.x + sway, self.y + dy)
+        if self.tick % 10 == 0:
+            # boven alles houden, ook boven de taakbalk, zonder focus te pakken
+            user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+        self.root.after(33, self.loop)
+
+    def walk(self, speed, leaving=False, goto=False):
+        nx = self.x + speed * self.dir
+        ncx = nx + WT / 2
+        here = self.nearest_mon(self.cx)
+        there = self.mon_at(ncx)
+        if leaving:
+            if ncx < self.mons[0].l - WT or ncx > max(m.r for m in self.mons) + WT:
+                self.hidden = True
+                self.leaving = False
+                if self.bubble is not None:
+                    self.bubble.destroy()
+                    self.bubble = None
+                self.root.withdraw()
+                return "stand"
+            if there is None or there is here or self.floor(there) >= self.y:
+                self.x = nx
+                return "walk1" if (self.tick // 4) % 2 else "walk2"
+        if there is None:
+            if goto:
+                return "stand"
+            self.dir *= -1                      # rand van alle schermen: omkeren
+            return "stand"
+        if (not goto and self.home_l is not None and there.l != self.home_l
+                and here.l == self.home_l):
+            self.dir *= -1                      # blijf op je eigen scherm
+            return "stand"
+        if there is not here:
+            new_floor = self.floor(there)
+            if new_floor < self.y - 1:          # volgend scherm ligt hoger: springen
+                rise = self.y - new_floor + 30
+                self.vy = -math.sqrt(2 * G * rise)
+                self.vx = 3.0 * self.dir
+                return "walk1"
+        self.x = nx                             # lager scherm: hij valt er gewoon af
+        return "walk1" if (self.tick // (4 if leaving else 6)) % 2 else "walk2"
+
+
+def main():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        srv.bind(("127.0.0.1", PORT))
+    except OSError:
+        # draait al: vraag hem terug te komen
+        try:
+            socket.create_connection(("127.0.0.1", PORT), timeout=2).close()
+        except OSError:
+            pass
+        sys.exit(0)
+    srv.listen(5)
+    srv.setblocking(False)
+    Pet(srv)
+
+
+if __name__ == "__main__":
+    main()
