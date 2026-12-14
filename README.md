@@ -18,6 +18,8 @@
 - Click him for a command menu: *come to me*, *follow my mouse*, *stay on screen 1/2/3*, *visit screen …*, *stay here*, *sit*, *sleep*, *do a trick*
 - Seven animations: sweeping, waving, looking around, dancing, stretching, jumping jacks, sneezing
 - Claude Code `Notification` and `Stop` hooks show messages in a compact speech bubble (close with ✕)
+- Notification settings: only when Claude needs you, also when it's done, or all updates (also when a session starts a new task)
+- **Optional:** regular Claude chats too (needs `pip install uiautomation`; reads only button names in the Claude window, never chat text)
 - `Ctrl+Alt+P` sends him away or brings him back
 - Any program can make him talk: send `{"title": "...", "text": "..."}` as JSON to `127.0.0.1:47999`
 - Single Python file, no dependencies besides the standard library (tkinter)
@@ -63,6 +65,7 @@ Verwijderen kan met **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 - **Schermen**: *Loop over alle schermen*, *Blijf op scherm 1/2/3*, *Even naar scherm …*
 - **Blijf hier staan**, **Ga zitten**, **Ga slapen**
 - **Doe een kunstje**: vegen, zwaaien, rondkijken, dansen, uitrekken, jumping jacks, niezen
+- **Meldingen**: *Alleen als Claude mij nodig heeft*, *Ook als Claude klaar is* of *Alle updates*, en *Ook gewone chats* (daarvoor moet `uiautomation` geïnstalleerd zijn: `pip install uiautomation`)
 - **Alle meldingen sluiten**, **Ga weg**, **Sluiten**
 
 **Meldingen**: klik op het ✕ of op de ballon om er één te sluiten. Met de rechtermuisknop op de ballon sluit je ze allemaal.
@@ -73,6 +76,7 @@ Verwijderen kan met **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 
 - **Notification**: Claude wacht op je toestemming of je antwoord.
 - **Stop**: Claude is klaar met zijn taak.
+- **UserPromptSubmit**: Claude begint aan een nieuwe opdracht (alleen zichtbaar bij *Alle updates*).
 
 Beide roepen `notify.py` aan. Dat script stuurt de melding naar Bitsy op `127.0.0.1:47999`, en draait Bitsy niet, dan gebeurt er niets. Andere programma's kunnen Bitsy ook iets laten zeggen:
 

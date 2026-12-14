@@ -12,7 +12,7 @@ import shutil
 import sys
 
 SETTINGS = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
-EVENTS = {"Notification": "notification", "Stop": "stop"}
+EVENTS = {"Notification": "notification", "Stop": "stop", "UserPromptSubmit": "prompt"}
 MARKERS = ("bitsy", "pixelpet/notify.py", "pixelpet\\notify.py")
 
 
@@ -68,6 +68,7 @@ def main():
                 "type": "command",
                 "command": f'"{python}" "{notify}" {arg}',
                 "timeout": 5,
+                "async": True,
             }]})
         save(settings)
         print("Claude Code-meldingen gaan nu via Bitsy.")

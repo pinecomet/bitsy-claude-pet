@@ -14,11 +14,19 @@ Alleen Windows; Python 3.8+ met tkinter (zit standaard in Python).
 import ctypes
 import json
 import math
+import os
+import queue
+import threading
+import time
 import random
 import socket
 import sys
 import tkinter as tk
 from ctypes import wintypes
+
+# pythonw heeft geen console: geef print-uitvoer een veilige plek
+if sys.stdout is None or sys.stderr is None:
+    sys.stdout = sys.stderr = open(os.devnull, "w")
 
 user32 = ctypes.windll.user32
 try:
@@ -27,6 +35,29 @@ except Exception:
     pass
 
 PORT = 47999  # om te zien of de pet al draait
+CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+LEVELS = [("need", "Alleen als Claude mij nodig heeft"),
+          ("done", "Ook als Claude klaar is"),
+          ("all", "Alle updates (ook als Claude begint)")]
+RANK = {"need": 0, "done": 1, "progress": 2}
+
+
+def load_config():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(**kw):
+    data = load_config()
+    data.update(kw)
+    try:
+        with open(CONFIG, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except OSError:
+        pass
 G = 1.6       # zwaartekracht (hoger = valt sneller)
 
 # ---------- uiterlijk ----------
@@ -279,6 +310,54 @@ def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
+# ---------- gewone chats volgen (optioneel) ----------
+def chat_watch_available():
+    try:
+        import uiautomation  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def chat_watcher(pet):
+    """Kijkt in het Claude-venster of een gewone chat aan het antwoorden is.
+    Leest alleen namen van knoppen (zoals 'Stop'), nooit de chattekst."""
+    if not chat_watch_available():
+        return
+    import uiautomation as auto
+    with auto.UIAutomationInitializerInThread():
+        busy_since = None
+        while True:
+            if not pet.cfg.get("chats", False):
+                busy_since = None
+                time.sleep(2)
+                continue
+            try:
+                w = auto.WindowControl(searchDepth=1, ClassName="Chrome_WidgetWin_1", Name="Claude")
+                if not w.Exists(0, 0):
+                    time.sleep(3)
+                    continue
+                names = set()
+                for c, _ in auto.WalkControl(w, maxDepth=60):
+                    if c.ControlTypeName == "ButtonControl" and c.Name:
+                        names.add(c.Name)
+                # gewone chat: knop 'Stop response'; Code-sessie: knop 'Stop'
+                busy = "Stop response" in names
+                composer = any(n.startswith("Model: ") for n in names)
+                if busy and busy_since is None:
+                    busy_since = time.time()
+                    pet.chat_q.put({"kind": "progress", "source": "chat",
+                                    "title": "Chat", "text": "Claude is aan het antwoorden..."})
+                elif not busy and busy_since is not None and composer:
+                    secs = int(time.time() - busy_since)
+                    busy_since = None
+                    pet.chat_q.put({"kind": "done", "source": "chat", "title": "Chat klaar",
+                                    "text": f"Claude is klaar met antwoorden ({secs} s)."})
+            except Exception:
+                pass
+            time.sleep(1.5)
+
+
 # ---------- de pet ----------
 class Pet:
     def __init__(self, server):
@@ -319,6 +398,9 @@ class Pet:
         self.stay = False
         self.home_l = None
         self.messages = []
+        self.cfg = load_config()
+        self.chat_q = queue.Queue()
+        threading.Thread(target=chat_watcher, args=(self,), daemon=True).start()
         self.bubble = None
 
         self.c.bind("<ButtonPress-1>", self.press)
@@ -430,9 +512,26 @@ class Pet:
         m.add_separator()
         if self.bubble is not None or self.messages:
             m.add_command(label="Alle meldingen sluiten", command=self.clear_messages)
+        nm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        self.v_level = tk.StringVar(value=self.cfg.get("level", "done"))
+        for key, label in LEVELS:
+            nm.add_radiobutton(label=label, variable=self.v_level, value=key,
+                               command=lambda kk=key: self.set_cfg(level=kk))
+        nm.add_separator()
+        self.v_chats = tk.BooleanVar(value=self.cfg.get("chats", False))
+        nm.add_checkbutton(label="Ook gewone chats (niet alleen Code)" +
+                           ("" if chat_watch_available() else "  - niet beschikbaar"),
+                           variable=self.v_chats,
+                           state="normal" if chat_watch_available() else "disabled",
+                           command=lambda: self.set_cfg(chats=self.v_chats.get()))
+        m.add_cascade(label="Meldingen", menu=nm)
         m.add_command(label="Ga weg  (Ctrl+Alt+P)", command=self.leave)
         m.add_command(label="Sluiten", command=self.quit)
         m.tk_popup(x, y)
+
+    def set_cfg(self, **kw):
+        self.cfg.update(kw)
+        save_config(**kw)
 
     def cmd_come(self):
         mx, _ = cursor_pos()
@@ -552,13 +651,32 @@ class Pet:
                 pass
             finally:
                 conn.close()
-            self.come_back()
-            if data.strip():
-                try:
-                    msg = json.loads(data.decode("utf-8", "replace"))
-                except ValueError:
-                    msg = {"text": data.decode("utf-8", "replace")}
-                self.say(msg.get("title", ""), msg.get("text", ""))
+            if not data.strip():
+                self.come_back()            # bestand opnieuw gestart
+                continue
+            try:
+                msg = json.loads(data.decode("utf-8", "replace"))
+            except ValueError:
+                msg = {"text": data.decode("utf-8", "replace")}
+            self.notify(msg)
+        # meldingen van de chat-watcher
+        while True:
+            try:
+                self.notify(self.chat_q.get_nowait())
+            except queue.Empty:
+                break
+
+    def notify(self, msg):
+        """Toon een melding als die past bij de gekozen instelling."""
+        kind = msg.get("kind", "need")
+        level = self.cfg.get("level", "done")
+        allowed = {"need": 0, "done": 1, "all": 2}[level]
+        if RANK.get(kind, 0) > allowed:
+            return
+        if msg.get("source") == "chat" and not self.cfg.get("chats", False):
+            return
+        self.come_back()
+        self.say(msg.get("title", ""), msg.get("text", ""))
 
     # ----- tekstballon -----
     def say(self, title, text):
