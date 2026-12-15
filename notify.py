@@ -1,10 +1,10 @@
-"""Claude Code-hook: stuurt een melding naar Bitsy (127.0.0.1:47999).
+"""Claude Code hook: sends a notification to Bitsy (127.0.0.1:47999).
 
-Wordt door install.ps1 in ~/.claude/settings.json gezet:
-    python "<map>/notify.py" notification   -> Claude wacht op jou
-    python "<map>/notify.py" stop           -> Claude is klaar
-    python "<map>/notify.py" prompt         -> Claude begint aan een opdracht
-Draait Bitsy niet, dan gebeurt er niets.
+install.ps1 adds it to ~/.claude/settings.json:
+    python "<dir>/notify.py" notification   -> Claude is waiting for you
+    python "<dir>/notify.py" stop           -> Claude is done
+    python "<dir>/notify.py" prompt         -> Claude starts a new task
+If Bitsy is not running, nothing happens.
 """
 import json
 import os
@@ -22,17 +22,17 @@ project = os.path.basename((data.get("cwd") or "").rstrip("\\/")) or "Claude"
 if kind == "stop":
     if data.get("stop_hook_active"):
         sys.exit(0)
-    text = data.get("last_assistant_message") or "Ik ben klaar."
-    title = f"Klaar · {project}"
+    text = data.get("last_assistant_message") or "I'm done."
+    title = f"Done · {project}"
     level = "done"
 elif kind == "prompt":
     prompt = " ".join(str(data.get("prompt", "")).split())
-    text = f"Ik ga aan de slag: \u201c{prompt[:90]}\u201d" if prompt else "Ik ga aan de slag."
-    title = f"Bezig · {project}"
+    text = f"On it: \u201c{prompt[:90]}\u201d" if prompt else "On it."
+    title = f"Working · {project}"
     level = "progress"
 else:
     level = "need"
-    text = data.get("message") or "Claude heeft je nodig."
+    text = data.get("message") or "Claude needs you."
     title = data.get("title") or f"Claude · {project}"
 
 text = " ".join(str(text).split())

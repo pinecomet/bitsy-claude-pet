@@ -1,15 +1,15 @@
-"""Bitsy - Claude Pet: een klein oranje pixelbeestje dat over je bureaublad loopt.
+"""Bitsy - Claude Pet: a tiny orange pixel critter that walks across your desktop.
 
-Bediening:
-  - kort klikken (of rechtermuisknop): commandomenu
-  - slepen: oppakken en gooien; valt hij van hoog, dan gaat zijn parachute open
-  - Ctrl+Alt+P: weggaan, of terugkomen als hij weg is
-  - dit bestand opnieuw starten terwijl hij draait: hij komt terug
-  - meldingen: stuur JSON {"title": ..., "text": ...} naar 127.0.0.1:47999,
-    dan zegt hij het in een tekstballon (klik op het kruisje om te sluiten)
+Controls:
+  - short click (or right-click): command menu
+  - drag: pick him up and throw him; falling from high up opens his parachute
+  - Ctrl+Alt+P: send him away, or bring him back
+  - start this file again while he is running: he comes back
+  - notifications: send JSON {"title": ..., "text": ...} to 127.0.0.1:47999
+    and he says it in a speech bubble (click the cross to close it)
 
-Hij loopt bovenop de taakbalk, wandelt over al je schermen en doet kunstjes.
-Alleen Windows; Python 3.8+ met tkinter (zit standaard in Python).
+He walks on top of the taskbar, across all your monitors, and does tricks.
+Windows only; Python 3.8+ with tkinter (included with Python).
 """
 import ctypes
 import json
@@ -24,21 +24,21 @@ import sys
 import tkinter as tk
 from ctypes import wintypes
 
-# pythonw heeft geen console: geef print-uitvoer een veilige plek
+# pythonw has no console: give print output a safe place to go
 if sys.stdout is None or sys.stderr is None:
     sys.stdout = sys.stderr = open(os.devnull, "w")
 
 user32 = ctypes.windll.user32
 try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # echte pixels op elk scherm
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # real pixels on every monitor
 except Exception:
     pass
 
-PORT = 47999  # om te zien of de pet al draait
+PORT = 47999  # to detect whether the pet is already running
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
-LEVELS = [("need", "Alleen als Claude mij nodig heeft"),
-          ("done", "Ook als Claude klaar is"),
-          ("all", "Alle updates (ook als Claude begint)")]
+LEVELS = [("need", "Only when Claude needs me"),
+          ("done", "Also when Claude is done"),
+          ("all", "All updates (also when Claude starts)")]
 RANK = {"need": 0, "done": 1, "progress": 2}
 
 
@@ -58,20 +58,20 @@ def save_config(**kw):
             json.dump(data, f)
     except OSError:
         pass
-G = 1.6       # zwaartekracht (hoger = valt sneller)
+G = 1.6       # gravity (higher = falls faster)
 
-# ---------- uiterlijk ----------
-S = 5                # grootte van één pixel
+# ---------- appearance ----------
+S = 5                # size of one pixel
 BODY = "#D97757"
 DARK = "#B85F42"
 EYE = "#1B1B1B"
 CLOTH = "#F3EEE3"
 STRIPE = "#D97757"
 LINE = "#8A8A8A"
-KEY = "#FF00FE"      # deze kleur is doorzichtig (en klik-door)
+KEY = "#FF00FE"      # this colour is transparent (and click-through)
 
-COLS = 20            # breedte van het venster in pixels-van-de-pet
-BX = 3               # lijf begint op kolom 3
+COLS = 20            # window width in pet pixels
+BX = 3               # body starts at column 3
 BASE = [
     "##########",
     "##e####e##",
@@ -81,7 +81,7 @@ BASE = [
     "##########",
     "ssssssssss",
 ]
-OFFS = [2, 2, 2, 0, 0, 2, 2]  # inspringing per rij
+OFFS = [2, 2, 2, 0, 0, 2, 2]  # indent per row
 LEGS = {
     "stand": ["..#.#....#.#..", "..#.#....#.#.."],
     "walk1": [".#..#....#..#.", ".#..#....#..#."],
@@ -98,33 +98,33 @@ CANOPY = [
 ]
 CANOPY_ROWS = 6
 STRING_ROWS = 4
-PAD = CANOPY_ROWS + STRING_ROWS            # rijen boven het lijf
+PAD = CANOPY_ROWS + STRING_ROWS            # rows above the body
 BODY_ROWS = len(BASE) + 2
 WT = COLS * S
 HT = (PAD + BODY_ROWS) * S
 
 
-SHADE = "#C2654A"   # achterkant (schaduw)
+SHADE = "#C2654A"   # back side (shadow)
 STICK = "#9A9A9A"
 STRAW = "#E2B24E"
 DUST = "#BDBDBD"
 
 
 def body_cells(pose, face):
-    """Geeft (kolom, rij, kleur) in lijf-coordinaten (kolom 0..13, rij 0..8).
-    face = -1 (kijkt naar links) of 1 (naar rechts)."""
+    """Returns (column, row, colour) in body coordinates (column 0..13, row 0..8).
+    face = -1 (looking left) or 1 (looking right)."""
     cells = []
-    crouch = pose.get("crouch", 0)          # 0..2: zakt door de knieen
-    stretch = pose.get("stretch", 0)        # 0..1: rekt zich uit
+    crouch = pose.get("crouch", 0)          # 0..2: bends his knees
+    stretch = pose.get("stretch", 0)        # 0..1: stretches
     shift = crouch - stretch
 
-    def back(col):  # achterkant iets donkerder, voor diepte
+    def back(col):  # back side slightly darker, for depth
         return (face < 0 and col >= 10) or (face > 0 and col <= 3)
 
     arms = {-1: pose.get("arm_front", 0), 1: pose.get("arm_back", 0)}
     if face > 0:
         arms = {1: pose.get("arm_front", 0), -1: pose.get("arm_back", 0)}
-    # hoofd/lijf
+    # head/body
     for r in range(7):
         rr = r + shift
         if r in (3, 4):
@@ -137,17 +137,17 @@ def body_cells(pose, face):
             else:
                 color = SHADE if back(c) else BODY
             cells.append((c, rr, color))
-    # armen (links = kolom 0-1, rechts = kolom 12-13); waarde = hoeveel rijen omhoog
-    ARM = {0: [(0, 3), (1, 3), (0, 4), (1, 4)],          # rust
-           1: [(0, 3), (1, 3), (-1, 2), (0, 2)],          # half omhoog
-           2: [(1, 3), (0, 2), (-1, 1), (-2, 0)],         # schuin omhoog
-           3: [(1, 3), (0, 2), (0, 1), (0, 0)]}           # recht omhoog
+    # arms (left = column 0-1, right = column 12-13); value = how many rows up
+    ARM = {0: [(0, 3), (1, 3), (0, 4), (1, 4)],          # rest
+           1: [(0, 3), (1, 3), (-1, 2), (0, 2)],          # half up
+           2: [(1, 3), (0, 2), (-1, 1), (-2, 0)],         # diagonally up
+           3: [(1, 3), (0, 2), (0, 1), (0, 0)]}           # straight up
     for side in (-1, 1):
         for c, r in ARM[arms[side]]:
             if side > 0:
                 c = 13 - c
             cells.append((c, r + shift, SHADE if back(c) else BODY))
-    # ogen
+    # eyes
     ex = pose.get("eye_dx", face)
     ey = pose.get("eye_dy", 0)
     if pose.get("sleep"):
@@ -162,7 +162,7 @@ def body_cells(pose, face):
     if pose.get("sleep"):
         for c in (4, 9):
             cells.append((c + ex, 2 + shift, DARK))
-    # pootjes (onderkant blijft op de grond)
+    # legs (the bottom stays on the ground)
     legs = LEGS[pose.get("legs", "stand")]
     n = 2 - crouch + stretch
     leg_rows = ([legs[0]] * max(0, n - 2) + legs)[-n:] if n > 0 else []
@@ -171,18 +171,18 @@ def body_cells(pose, face):
         for c, ch in enumerate(row):
             if ch == "#":
                 cells.append((c, r, SHADE if back(c) else BODY))
-    # kerstmuts (voor face = -1; punt hangt naar achteren)
+    # Santa hat (for face = -1; the tip hangs backwards)
     if pose.get("hat"):
         for c, r, color in SANTA_HAT:
             cells.append((c if face < 0 else 13 - c, r + shift, color))
-    # spullen (bezem, stofwolkjes, ...) in lijf-coordinaten voor face = -1
+    # props (broom, dust clouds, ...) in body coordinates for face = -1
     for c, r, color in pose.get("props", []):
         cells.append((c if face < 0 else 13 - c, r, color))
     hop = pose.get("hop", 0)
     return [(c, r - hop, color) for c, r, color in cells]
 
 
-# ---------- kerst ----------
+# ---------- Christmas ----------
 HAT_RED, HAT_DARK, FUR = "#C8312F", "#9E2422", "#F4F1EA"
 SANTA_HAT = ([(c, -1, FUR) for c in range(1, 13)] +
              [(c, -2, HAT_RED if c < 9 else HAT_DARK) for c in range(3, 11)] +
@@ -200,7 +200,7 @@ def is_xmas_season():
 
 
 def broom(frame):
-    """Bezem voor de pet (aan de linkerkant; wordt gespiegeld als hij rechts kijkt)."""
+    """Broom for the pet (on the left; mirrored when he looks right)."""
     if frame == 0:
         stick = [(-1, 4), (-1, 5), (-2, 6), (-2, 7)]
         straw = [(-3, 8), (-2, 8), (-1, 8)]
@@ -210,13 +210,13 @@ def broom(frame):
     return [(c, r, STICK) for c, r in stick] + [(c, r, STRAW) for c, r in straw]
 
 
-# animaties: functie(t, pet) -> pose-dict, of None als hij klaar is
+# animations: function(t, pet) -> pose dict, or None when finished
 def act_sweep(t, pet):
     if t > 180:
         return None
     f = (t // 8) % 2
     props = broom(f)
-    if t % 16 < 6:   # stofwolkje
+    if t % 16 < 6:   # dust cloud
         props += [(-4 - (t % 16) // 3, 8 - (t % 16) // 3, DUST)]
     if not pet.stay:
         pet.x += 0.4 * pet.dir
@@ -283,7 +283,7 @@ def act_sneeze(t, pet):
 
 
 def act_catch_snow(t, pet):
-    """Sneeuwvlokken dwarrelen rond hem; hij kijkt omhoog en hapt ze weg."""
+    """Snowflakes drift around him; he looks up and snaps them away."""
     if t > 240:
         pet.flakes = []
         return None
@@ -299,14 +299,14 @@ def act_catch_snow(t, pet):
     if jump and t % 45 == 0:
         near = [f for f in pet.flakes if f[1] > PAD - 4]
         if near:
-            pet.flakes.remove(near[0])           # gevangen!
+            pet.flakes.remove(near[0])           # caught!
     return {"eye_dx": 0, "eye_dy": -1, "hop": 1 if jump else 0,
             "arm_front": 2 if jump else 1, "arm_back": 1,
             "flakes": [(f[0], f[1]) for f in pet.flakes]}
 
 
 def act_build_snowman(t, pet):
-    """Rolt een sneeuwpop naast zich op; elke derde komt tot leven."""
+    """Rolls up a snowman next to him; every third one comes alive."""
     BUILD = 270
     if t == 0:
         if pet.snowman is not None:
@@ -333,7 +333,7 @@ def act_build_snowman(t, pet):
 
 
 def act_watch_snowman(t, pet):
-    """Kijkt toe terwijl de pop leeft (blij) en smelt (verdrietig)."""
+    """Watches while the snowman lives (happy) and melts (sad)."""
     sm = pet.snowman
     if sm is None or sm.phase not in ("magic", "alive", "melt"):
         return None
@@ -347,7 +347,7 @@ def act_watch_snowman(t, pet):
 
 
 class Snowman:
-    """Een sneeuwpop in een eigen doorzichtig venster naast Bitsy."""
+    """A snowman in its own transparent window next to Bitsy."""
     COLS_, ROWS_ = 18, 28
 
     def __init__(self, pet):
@@ -364,13 +364,13 @@ class Snowman:
         else:
             sx = body_l + 14 * S + S
         m = pet.nearest_mon(pet.cx)
-        if sx < m.l or sx + w > m.r:             # geen plek: andere kant
+        if sx < m.l or sx + w > m.r:             # no room: other side
             pet.dir *= -1
             sx = body_l - w - S if pet.dir < 0 else body_l + 14 * S + S
         if sx < m.l or sx + w > m.r:
             self.win = None
             return
-        self.face = -pet.dir                     # kijkt naar Bitsy
+        self.face = -pet.dir                     # looks at Bitsy
         self.win = tk.Toplevel(pet.root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
@@ -386,7 +386,7 @@ class Snowman:
             return
         self.progress = 1.0
         self.pet.snow_builds += 1
-        self.alive = self.pet.snow_builds % 3 == 0      # elke derde komt tot leven
+        self.alive = self.pet.snow_builds % 3 == 0      # every third one comes alive
         self.phase = "magic" if self.alive else "idle"
         self.t = 0
 
@@ -400,7 +400,7 @@ class Snowman:
             self.win.destroy()
             self.win = None
 
-    # ----- tekenen -----
+    # ----- drawing -----
     def disc(self, cx, cy, r):
         out = []
         for j in range(int(cy - r) - 1, int(cy + r) + 2):
@@ -425,7 +425,7 @@ class Snowman:
             cells += self.disc(cx, 14.6, max(rm, 1))
         if rh > 0.6:
             cells += self.disc(cx, 8.0, max(rh, 1))
-        if p >= 0.86:                             # ogen, mond, knopen
+        if p >= 0.86:                             # eyes, mouth, buttons
             blink = self.phase == "alive" and self.t % 50 > 45
             if not blink:
                 cells += [(7, 7, COAL), (10, 7, COAL)]
@@ -434,14 +434,14 @@ class Snowman:
             else:
                 cells += [(8, 10, COAL), (9, 10, COAL)]
             cells += [(9, 13, COAL), (9, 15, COAL), (9, 17, COAL)]
-        if p >= 0.92:                             # wortelneus, naar Bitsy toe
+        if p >= 0.92:                             # carrot nose, pointing at Bitsy
             for k in range(3):
                 cells.append((9 + (k + 1) * f if f > 0 else 8 - k, 8, CARROT))
-        if p >= 0.97:                             # hoge hoed
+        if p >= 0.97:                             # top hat
             cells += [(c, 4, COAL) for c in range(5, 13)]
             cells += [(c, 3, HAT_RED) for c in range(6, 12)]
             cells += [(c, 2, COAL) for c in range(6, 12)]
-            cells += [(c, 1, "#55555E") for c in range(6, 12)]     # lichtere rand: zichtbaar op donker
+            cells += [(c, 1, "#55555E") for c in range(6, 12)]     # lighter edge: visible on dark backgrounds
         if self.phase in ("alive",) or (self.phase == "magic" and self.t > 40):
             wave = (self.t // 8) % 2 if self.phase == "alive" else 0
             for side in (-1, 1):
@@ -462,7 +462,7 @@ class Snowman:
             melt = min(1.0, self.t / 150)
         bottom = self.ROWS_ - 1
         if melt:
-            # alles zakt in elkaar en verdwijnt in een plas
+            # everything slumps and disappears into a puddle
             drop = melt * 22
             cells = [(i, j + drop, col) for i, j, col in cells]
             cells = [(i, j, col) for i, j, col in cells if j <= bottom - 0.5]
@@ -474,7 +474,7 @@ class Snowman:
                 col = GOLD_LIGHT
             x0, y0 = i * S, (j - hop) * S
             c.create_rectangle(x0, y0, x0 + S, y0 + S, fill=col, outline=col)
-        if self.phase == "magic":                 # gouden vonken die rond de pop draaien
+        if self.phase == "magic":                 # golden sparks circling the snowman
             for k in range(12):
                 a = self.t / 7 + k * math.pi / 6
                 rad = (9 - self.t / 12) if self.t < 90 else 2
@@ -492,7 +492,7 @@ class Snowman:
             self.phase, self.t = "alive", 0
         elif self.phase == "alive" and self.t > 160:
             self.start_melt()
-        elif self.phase == "idle" and self.t > 30 * 40:     # ~40 s later smelt hij
+        elif self.phase == "idle" and self.t > 30 * 40:     # melts about 40 s later
             self.start_melt()
         elif self.phase == "melt" and self.t > 150:
             self.alpha -= 0.05
@@ -506,11 +506,11 @@ class Snowman:
         return True
 
 
-ACTION_NAMES = {"sweep": "Vegen", "wave": "Zwaaien", "look": "Rondkijken",
-                "dance": "Dansen", "stretch": "Uitrekken",
-                "jumpjacks": "Jumping jacks", "sneeze": "Niezen"}
+ACTION_NAMES = {"sweep": "Sweep", "wave": "Wave", "look": "Look around",
+                "dance": "Dance", "stretch": "Stretch",
+                "jumpjacks": "Jumping jacks", "sneeze": "Sneeze"}
 
-XMAS_ACTIONS = {"catch_snow": "Sneeuwvlokken vangen", "build_snowman": "Sneeuwpop bouwen"}
+XMAS_ACTIONS = {"catch_snow": "Catch snowflakes", "build_snowman": "Build a snowman"}
 
 ACTIONS = {"sweep": act_sweep, "wave": act_wave, "look": act_look,
            "dance": act_dance, "stretch": act_stretch,
@@ -519,7 +519,7 @@ ACTIONS = {"sweep": act_sweep, "wave": act_wave, "look": act_look,
            "watch_snowman": act_watch_snowman}
 
 
-# ---------- schermen ----------
+# ---------- monitors ----------
 class Mon:
     def __init__(self, l, t, r, b):
         self.l, self.t, self.r, self.b = l, t, r, b
@@ -540,7 +540,7 @@ def monitors():
         mi.cbSize = ctypes.sizeof(MONITORINFO)
         bottom = r.bottom
         if user32.GetMonitorInfoW(h, ctypes.byref(mi)):
-            bottom = mi.rcWork.bottom   # bovenkant van de taakbalk
+            bottom = mi.rcWork.bottom   # top of the taskbar
         res.append(Mon(r.left, r.top, r.right, bottom))
         return 1
     user32.EnumDisplayMonitors(None, None, proc(cb), 0)
@@ -559,7 +559,7 @@ def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
-# ---------- gewone chats volgen (optioneel) ----------
+# ---------- following regular chats (optional) ----------
 def chat_watch_available():
     try:
         import uiautomation  # noqa: F401
@@ -569,8 +569,8 @@ def chat_watch_available():
 
 
 def chat_watcher(pet):
-    """Kijkt in het Claude-venster of een gewone chat aan het antwoorden is.
-    Leest alleen namen van knoppen (zoals 'Stop'), nooit de chattekst."""
+    """Checks the Claude window to see whether a regular chat is answering.
+    Only reads button names (such as 'Stop'), never the chat text."""
     if not chat_watch_available():
         return
     import uiautomation as auto
@@ -590,24 +590,24 @@ def chat_watcher(pet):
                 for c, _ in auto.WalkControl(w, maxDepth=60):
                     if c.ControlTypeName == "ButtonControl" and c.Name:
                         names.add(c.Name)
-                # gewone chat: knop 'Stop response'; Code-sessie: knop 'Stop'
+                # regular chat: button 'Stop response'; Code session: button 'Stop'
                 busy = "Stop response" in names
                 composer = any(n.startswith("Model: ") for n in names)
                 if busy and busy_since is None:
                     busy_since = time.time()
                     pet.chat_q.put({"kind": "progress", "source": "chat",
-                                    "title": "Chat", "text": "Claude is aan het antwoorden..."})
+                                    "title": "Chat", "text": "Claude is answering..."})
                 elif not busy and busy_since is not None and composer:
                     secs = int(time.time() - busy_since)
                     busy_since = None
-                    pet.chat_q.put({"kind": "done", "source": "chat", "title": "Chat klaar",
-                                    "text": f"Claude is klaar met antwoorden ({secs} s)."})
+                    pet.chat_q.put({"kind": "done", "source": "chat", "title": "Chat done",
+                                    "text": f"Claude has finished answering ({secs} s)."})
             except Exception:
                 pass
             time.sleep(1.5)
 
 
-# ---------- de pet ----------
+# ---------- the pet ----------
 class Pet:
     def __init__(self, server):
         self.server = server
@@ -625,7 +625,7 @@ class Pet:
         self.mons = monitors()
         m = self.mons[0]
         self.x = float(random.randint(m.l + 50, m.r - WT - 50))
-        self.y = float(m.t - HT)          # hij komt binnen met parachute
+        self.y = float(m.t - HT)          # he arrives by parachute
         self.vx = self.vy = 0.0
         self.chute = False
         self.dir = random.choice([-1, 1])
@@ -668,7 +668,7 @@ class Pet:
         self.loop()
         self.root.mainloop()
 
-    # ----- schermhulp -----
+    # ----- screen helpers -----
     def mon_at(self, cx):
         for m in self.mons:
             if m.l <= cx < m.r:
@@ -686,7 +686,7 @@ class Pet:
     def cx(self):
         return self.x + WT / 2
 
-    # ----- muis -----
+    # ----- mouse -----
     def press(self, e):
         if self.hidden:
             return
@@ -699,7 +699,7 @@ class Pet:
         if not self.dragging:
             px, py = self.pressed
             if abs(e.x_root - px) + abs(e.y_root - py) < 6:
-                return                      # nog een klik, geen sleep
+                return                      # still a click, not a drag
             self.dragging = True
             self.asleep = False
             self.chute = False
@@ -711,7 +711,7 @@ class Pet:
         self.track_spin(e.x_root, e.y_root)
 
     def track_spin(self, x, y):
-        """Telt hoeveel rondjes je met hem draait (som van de draaihoeken)."""
+        """Counts how many circles you spin him in (sum of the turning angles)."""
         prev = getattr(self, "spin_prev", None)
         self.spin_prev = (x, y)
         if prev is None:
@@ -726,7 +726,7 @@ class Pet:
             return
         d = (ang - last + math.pi) % (2 * math.pi) - math.pi
         self.spin_turn = getattr(self, "spin_turn", 0.0) * 0.998 + d
-        if abs(self.spin_turn) > 2.5 * 2 * math.pi:        # tweeënhalf rondje
+        if abs(self.spin_turn) > 2.5 * 2 * math.pi:        # two and a half circles
             self.dizzy_until = time.time() + 5
 
     def release(self, e):
@@ -735,7 +735,7 @@ class Pet:
         self.pressed = None
         self.spin_prev = self.spin_ang = None
         self.spin_turn = 0.0
-        if not self.dragging:               # korte klik: commandomenu
+        if not self.dragging:               # short click: command menu
             self.show_commands(e.x_root, e.y_root)
             return
         self.dragging = False
@@ -743,48 +743,48 @@ class Pet:
         self.vy = max(-25, min(25, self.vy))
         self.state = "walk"
 
-    # ----- commandomenu -----
+    # ----- command menu -----
     def show_commands(self, x, y):
         m = tk.Menu(self.root, tearoff=0, font=("Segoe UI", 10))
         here = self.nearest_mon(self.cx)
-        m.add_command(label="Kom naar mij", command=self.cmd_come)
+        m.add_command(label="Come to me", command=self.cmd_come)
         self.v_follow = tk.BooleanVar(value=self.follow)
-        m.add_checkbutton(label="Volg mijn muis", variable=self.v_follow,
+        m.add_checkbutton(label="Follow my mouse", variable=self.v_follow,
                           command=lambda: self.cmd_follow(self.v_follow.get()))
-        m.add_command(label="Spring", command=lambda: self.jump(17))
+        m.add_command(label="Jump", command=lambda: self.jump(17))
         m.add_separator()
 
         sm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         n = len(self.mons)
         names = []
         for k, mon in enumerate(self.mons):
-            where = "links" if k == 0 else ("rechts" if k == n - 1 else "midden")
-            names.append(f"scherm {k + 1} ({where})" if n > 1 else "scherm 1")
+            where = "left" if k == 0 else ("right" if k == n - 1 else "middle")
+            names.append(f"screen {k + 1} ({where})" if n > 1 else "screen 1")
         cur = next((k for k, mon in enumerate(self.mons) if mon.l == self.home_l), -1)
         self.v_home = tk.IntVar(value=cur)
-        sm.add_radiobutton(label="Loop over alle schermen", variable=self.v_home, value=-1,
+        sm.add_radiobutton(label="Walk across all screens", variable=self.v_home, value=-1,
                            command=lambda: self.cmd_home_screen(None))
         for k, mon in enumerate(self.mons):
-            sm.add_radiobutton(label="Blijf op " + names[k], variable=self.v_home, value=k,
+            sm.add_radiobutton(label="Stay on " + names[k], variable=self.v_home, value=k,
                                command=lambda mm=mon: self.cmd_home_screen(mm))
         if n > 1:
             sm.add_separator()
             for k, mon in enumerate(self.mons):
                 is_here = mon.l == here.l
-                sm.add_command(label=("Even naar " + names[k]) + ("  (hier ben ik)" if is_here else ""),
+                sm.add_command(label=("Visit " + names[k]) + ("  (I am here)" if is_here else ""),
                                command=lambda mm=mon: self.cmd_goto_screen(mm),
                                state="disabled" if is_here else "normal")
-        m.add_cascade(label="Schermen", menu=sm)
+        m.add_cascade(label="Screens", menu=sm)
 
         self.v_stay = tk.BooleanVar(value=self.stay)
-        m.add_checkbutton(label="Blijf hier staan", variable=self.v_stay,
+        m.add_checkbutton(label="Stay here", variable=self.v_stay,
                           command=lambda: self.cmd_stay(self.v_stay.get()))
-        m.add_command(label="Ga zitten", command=self.cmd_sit)
-        m.add_command(label="Wakker worden" if self.asleep else "Ga slapen",
+        m.add_command(label="Sit down", command=self.cmd_sit)
+        m.add_command(label="Wake up" if self.asleep else "Go to sleep",
                       command=self.toggle_sleep)
 
         am = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
-        am.add_command(label="Verrassing!", command=lambda: self.start_action())
+        am.add_command(label="Surprise me!", command=lambda: self.start_action())
         for key, label in ACTION_NAMES.items():
             am.add_command(label=label, command=lambda k=key: self.start_action(k))
         if self.is_xmas():
@@ -792,10 +792,10 @@ class Pet:
             for key, label in XMAS_ACTIONS.items():
                 am.add_command(label=label, command=lambda k=key: self.start_action(k),
                                state="disabled" if (key == "build_snowman" and self.snowman) else "normal")
-        m.add_cascade(label="Doe een kunstje", menu=am)
+        m.add_cascade(label="Do a trick", menu=am)
         m.add_separator()
         if self.bubble is not None or self.messages:
-            m.add_command(label="Alle meldingen sluiten", command=self.clear_messages)
+            m.add_command(label="Close all notifications", command=self.clear_messages)
         nm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_level = tk.StringVar(value=self.cfg.get("level", "done"))
         for key, label in LEVELS:
@@ -803,21 +803,21 @@ class Pet:
                                command=lambda kk=key: self.set_cfg(level=kk))
         nm.add_separator()
         self.v_chats = tk.BooleanVar(value=self.cfg.get("chats", False))
-        nm.add_checkbutton(label="Ook gewone chats (niet alleen Code)" +
-                           ("" if chat_watch_available() else "  - niet beschikbaar"),
+        nm.add_checkbutton(label="Regular chats too (not only Code)" +
+                           ("" if chat_watch_available() else "  - not available"),
                            variable=self.v_chats,
                            state="normal" if chat_watch_available() else "disabled",
                            command=lambda: self.set_cfg(chats=self.v_chats.get()))
-        m.add_cascade(label="Meldingen", menu=nm)
+        m.add_cascade(label="Notifications", menu=nm)
         km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_xmas = tk.StringVar(value=self.cfg.get("xmas", "auto"))
-        for key, label in (("auto", "Automatisch (december tot 6 januari)"),
-                           ("on", "Altijd aan"), ("off", "Uit")):
+        for key, label in (("auto", "Automatic (December to 6 January)"),
+                           ("on", "Always on"), ("off", "Off")):
             km.add_radiobutton(label=label, variable=self.v_xmas, value=key,
                                command=lambda kk=key: self.set_cfg(xmas=kk))
-        m.add_cascade(label="Kerst", menu=km)
-        m.add_command(label="Ga weg  (Ctrl+Alt+P)", command=self.leave)
-        m.add_command(label="Sluiten", command=self.quit)
+        m.add_cascade(label="Christmas", menu=km)
+        m.add_command(label="Go away  (Ctrl+Alt+P)", command=self.leave)
+        m.add_command(label="Quit", command=self.quit)
         m.tk_popup(x, y)
 
     def set_cfg(self, **kw):
@@ -835,14 +835,14 @@ class Pet:
             self.target_x = None
 
     def cmd_home_screen(self, mon):
-        """Blijf op dit scherm (mon), of loop overal (None)."""
+        """Stay on this screen (mon), or walk everywhere (None)."""
         self.home_l = mon.l if mon else None
         if mon and self.nearest_mon(self.cx).l != mon.l:
             self.follow = False
             self.goto((mon.l + mon.r) / 2)
 
     def cmd_goto_screen(self, mon):
-        """Even naar een ander scherm; 'blijf op' gaat dan uit."""
+        """Visit another screen; 'stay on' is turned off."""
         self.follow = False
         self.home_l = None
         self.goto((mon.l + mon.r) / 2)
@@ -866,7 +866,7 @@ class Pet:
         self.target_x = max(lo, min(x, hi))
         self.state = "goto"
 
-    # ----- acties -----
+    # ----- actions -----
     def jump(self, power):
         if not self.airborne():
             self.vy = -power
@@ -912,7 +912,7 @@ class Pet:
         self.root.destroy()
 
     def ground_y(self):
-        """Waar hij nu op staat: het selectievak of de taakbalk."""
+        """What he is standing on: the selection box or the taskbar."""
         if self.on_sel and self.sel and self.sel[0] <= self.cx <= self.sel[2]:
             return float(self.sel[1] - HT)
         return float(self.floor(self.nearest_mon(self.cx)))
@@ -921,7 +921,7 @@ class Pet:
         return self.y < self.ground_y() - 0.5 or self.vy < 0
 
     def track_selection(self):
-        """Een selectievak (muis ingedrukt en slepen, niet op de pet)."""
+        """A selection box (mouse held down and dragging, not on the pet)."""
         down = key_down(0x01)
         if down and not self.lb_down:
             self.sel_start = None if (self.pressed or self.dragging) else cursor_pos()
@@ -934,9 +934,9 @@ class Pet:
             self.sel = None
         self.lb_down = down
         if self.on_sel and not (self.sel and self.sel[0] <= self.cx <= self.sel[2]):
-            self.on_sel = False                 # vak weg of eraf gelopen: vallen
+            self.on_sel = False                 # box gone or walked off it: fall
 
-    # ----- signalen van buiten -----
+    # ----- signals from outside -----
     def check_signals(self):
         down = key_down(0x11) and key_down(0x12) and key_down(0x50)  # Ctrl+Alt+P
         if down and not self.hotkey_was:
@@ -964,14 +964,14 @@ class Pet:
             finally:
                 conn.close()
             if not data.strip():
-                self.come_back()            # bestand opnieuw gestart
+                self.come_back()            # file started again
                 continue
             try:
                 msg = json.loads(data.decode("utf-8", "replace"))
             except ValueError:
                 msg = {"text": data.decode("utf-8", "replace")}
             self.notify(msg)
-        # meldingen van de chat-watcher
+        # notifications from the chat watcher
         while True:
             try:
                 self.notify(self.chat_q.get_nowait())
@@ -979,7 +979,7 @@ class Pet:
                 break
 
     def notify(self, msg):
-        """Toon een melding als die past bij de gekozen instelling."""
+        """Shows a notification if it matches the chosen setting."""
         kind = msg.get("kind", "need")
         level = self.cfg.get("level", "done")
         allowed = {"need": 0, "done": 1, "all": 2}[level]
@@ -990,7 +990,7 @@ class Pet:
         self.come_back()
         self.say(msg.get("title", ""), msg.get("text", ""))
 
-    # ----- tekstballon -----
+    # ----- speech bubble -----
     def say(self, title, text):
         text = " ".join(str(text).split())
         if len(text) > 140:
@@ -1042,11 +1042,11 @@ class Pet:
         cv.tag_bind(x, "<Enter>", lambda e: cv.itemconfig(x, fill=BODY))
         cv.tag_bind(x, "<Leave>", lambda e: cv.itemconfig(x, fill="#8A8A8A"))
         cv.config(width=w + 2, height=h + 2, cursor="hand2")
-        cv.bind("<Button-1>", lambda e: self.next_message())   # klik = sluiten
+        cv.bind("<Button-1>", lambda e: self.next_message())   # click = close
         cv.bind("<Button-3>", lambda e: self.clear_messages())
         self.bubble = b
         self.bubble_size = (w + 2, h + 2)
-        self.bubble_until = self.tick + max(240, 8 * len(text))  # ~8 s of langer
+        self.bubble_until = self.tick + max(240, 8 * len(text))  # ~8 s or longer
         hwnd = user32.GetAncestor(b.winfo_id(), 2)
         self.bubble_hwnd = hwnd
 
@@ -1072,7 +1072,7 @@ class Pet:
         if self.tick % 10 == 0:
             user32.SetWindowPos(self.bubble_hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
 
-    # ----- tekenen -----
+    # ----- drawing -----
     def draw(self, pose):
         c = self.c
         c.delete("all")
@@ -1101,11 +1101,11 @@ class Pet:
             c.create_text((BX + col) * S, (PAD + row) * S, text=txt, fill=BODY,
                           font=("Segoe UI Symbol", 12, "bold"))
 
-        for fx, fy in pose.get("flakes", []):     # sneeuwvlokken
+        for fx, fy in pose.get("flakes", []):     # snowflakes
             x0, y0 = fx * S, fy * S
             c.create_rectangle(x0, y0, x0 + S - 2, y0 + S - 2, fill="#F4F7FB", outline="#DDE6EF")
 
-        if "stars" in pose:                     # sterretjes rond zijn hoofd
+        if "stars" in pose:                     # little stars around his head
             for i in range(3):
                 a = pose["stars"] / 6 + i * 2 * math.pi / 3
                 sx = (BX + 7) * S + math.cos(a) * 7 * S
@@ -1128,7 +1128,7 @@ class Pet:
         if not name:
             pool = list(ACTION_NAMES)
             if self.is_xmas():
-                pool += list(XMAS_ACTIONS) * 2               # in de kersttijd vaker
+                pool += list(XMAS_ACTIONS) * 2               # more often at Christmas time
                 if self.snowman is not None:
                     pool.remove("build_snowman"); pool.remove("build_snowman")
             name = random.choice(pool)
@@ -1136,7 +1136,7 @@ class Pet:
         self.act_t = 0
         self.state = "action"
 
-    # ----- hoofdlus -----
+    # ----- main loop -----
     def loop(self):
         self.tick += 1
         self.check_signals()
@@ -1161,12 +1161,12 @@ class Pet:
             self.vy = 0.6 * self.vy + 0.4 * (self.y - ly)
             self.last_drag = (self.x, self.y)
             flap = (self.tick // 4) % 2
-            legs = "walk1" if flap else "walk2"   # spartelen
+            legs = "walk1" if flap else "walk2"   # wriggle
             extra = {"arm_front": 3 if flap else 1, "arm_back": 1 if flap else 3}
             self.action = None
         elif self.airborne():
             self.vy += G
-            if self.vy > 22 and not self.chute and fl - self.y > 180:  # eerst vrije val
+            if self.vy > 22 and not self.chute and fl - self.y > 180:  # free fall first
                 self.chute = True
             if self.chute:
                 self.vy = min(self.vy, 5.0)
@@ -1180,8 +1180,8 @@ class Pet:
             self.y += self.vy
             if (self.sel and self.vy > 0 and self.sel[0] <= self.cx <= self.sel[2]
                     and prev_y <= self.sel[1] - HT <= self.y):
-                self.on_sel = True                  # landt op het selectievak
-            # niet buiten de schermen vliegen
+                self.on_sel = True                  # lands on the selection box
+            # do not fly off the screens
             lo, hi = self.mons[0].l, max(mm.r for mm in self.mons) - WT
             if self.x < lo or self.x > hi:
                 self.x = max(lo, min(self.x, hi))
@@ -1226,7 +1226,7 @@ class Pet:
                 if home is None:
                     self.home_l = None
                 else:
-                    self.goto((home.l + home.r) / 2)   # terug naar zijn eigen scherm
+                    self.goto((home.l + home.r) / 2)   # back to his own screen
             self.timer -= 1
             if self.timer <= 0:
                 kinds, weights = ["walk", "idle", "sit", "action"], [5, 2, 2, 3]
@@ -1258,7 +1258,7 @@ class Pet:
             self.root.after(50, self.loop)
             return
 
-        # nooit per ongeluk van zijn eigen scherm af (tijdens vegen, dansen, ...)
+        # never accidentally leave his own screen (while sweeping, dancing, ...)
         if (self.home_l is not None and self.target_x is None and not self.dragging
                 and not self.leaving):
             home = next((mm for mm in self.mons if mm.l == self.home_l), None)
@@ -1266,7 +1266,7 @@ class Pet:
                 self.x = float(max(home.l, min(self.x, home.r - WT)))
                 self.dir *= -1
 
-        # geland? dan parachute weg en even door de knieen
+        # landed? then the parachute goes away and he bends his knees for a moment
         if self.chute and not self.dragging and not self.airborne():
             self.chute = False
             self.vx = self.vy = 0.0
@@ -1277,7 +1277,7 @@ class Pet:
             ex, ey = [(-1, 0), (0, -1), (1, 0), (0, 1)][k]
             extra = dict(extra, eye_dx=ex, eye_dy=ey, stars=self.tick)
             if not self.dragging and not self.airborne():
-                sway = math.sin(self.tick / 4) * 5          # waggelen
+                sway = math.sin(self.tick / 4) * 5          # wobble
                 if self.state == "action":
                     self.state = "idle"
         if getattr(self, "land_t", 0) > 0:
@@ -1297,18 +1297,18 @@ class Pet:
             pose.update(extra)
             self.draw(pose)
 
-        # sneeuwpop bijwerken
+        # update the snowman
         if self.snowman is not None:
             if self.snowman.phase == "build" and not (
                     self.state == "action" and self.action == "build_snowman"):
-                self.snowman.start_melt()              # onderbroken: hij smelt
+                self.snowman.start_melt()              # interrupted: it melts
             if not self.snowman.update():
                 self.snowman = None
         dy = 0
         self.root.geometry(f"{WT}x{HT}+{int(self.x + sway)}+{int(self.y) + dy}")
         self.place_bubble(self.x + sway, self.y + dy)
         if self.tick % 10 == 0:
-            # boven alles houden, ook boven de taakbalk, zonder focus te pakken
+            # keep above everything, also above the taskbar, without taking focus
             user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
         self.root.after(33, self.loop)
 
@@ -1335,20 +1335,20 @@ class Pet:
         if there is None:
             if goto:
                 return "stand"
-            self.dir *= -1                      # rand van alle schermen: omkeren
+            self.dir *= -1                      # edge of all screens: turn around
             return "stand"
         if (not goto and self.home_l is not None and there.l != self.home_l
                 and here.l == self.home_l):
-            self.dir *= -1                      # blijf op je eigen scherm
+            self.dir *= -1                      # stay on your own screen
             return "stand"
         if there is not here:
             new_floor = self.floor(there)
-            if new_floor < self.y - 1:          # volgend scherm ligt hoger: springen
+            if new_floor < self.y - 1:          # next screen is higher: jump
                 rise = self.y - new_floor + 30
                 self.vy = -math.sqrt(2 * G * rise)
                 self.vx = 3.0 * self.dir
                 return "walk1"
-        self.x = nx                             # lager scherm: hij valt er gewoon af
+        self.x = nx                             # lower screen: he simply falls off
         return "walk1" if (self.tick // (4 if leaving else 6)) % 2 else "walk2"
 
 
@@ -1357,7 +1357,7 @@ def main():
     try:
         srv.bind(("127.0.0.1", PORT))
     except OSError:
-        # draait al: vraag hem terug te komen
+        # already running: ask it to come back
         try:
             socket.create_connection(("127.0.0.1", PORT), timeout=2).close()
         except OSError:

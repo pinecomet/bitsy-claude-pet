@@ -1,5 +1,5 @@
-# Bitsy verwijderen
-#   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-InstallDir <map>]
+# Uninstall Bitsy
+#   powershell -ExecutionPolicy Bypass -File uninstall.ps1 [-InstallDir <folder>]
 
 param([string]$InstallDir = (Join-Path $env:USERPROFILE "Bitsy"))
 
@@ -23,4 +23,4 @@ if (Test-Path $InstallDir) {
     Set-Location $env:USERPROFILE
     Remove-Item $InstallDir -Recurse -Force
 }
-Write-Host "Bitsy is verwijderd. Tot ziens!" -ForegroundColor DarkYellow
+Write-Host "Bitsy has been removed. Bye!" -ForegroundColor DarkYellow

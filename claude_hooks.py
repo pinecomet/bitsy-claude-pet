@@ -1,9 +1,9 @@
-"""Zet de Bitsy-hooks in ~/.claude/settings.json of haalt ze weg.
+"""Adds the Bitsy hooks to ~/.claude/settings.json, or removes them.
 
-    python claude_hooks.py install <pad-naar-notify.py> <python.exe>
+    python claude_hooks.py install <path-to-notify.py> <python.exe>
     python claude_hooks.py uninstall
 
-Bestaande instellingen blijven staan; er wordt eerst een back-up gemaakt
+Existing settings are kept; a backup is made first
 (settings.json.bitsy-backup).
 """
 import json
@@ -71,10 +71,10 @@ def main():
                 "async": True,
             }]})
         save(settings)
-        print("Claude Code-meldingen gaan nu via Bitsy.")
+        print("Claude Code notifications now go through Bitsy.")
     elif action == "uninstall":
         save(settings)
-        print("Bitsy-hooks verwijderd uit Claude Code.")
+        print("Bitsy hooks removed from Claude Code.")
     else:
         print(__doc__)
         sys.exit(1)

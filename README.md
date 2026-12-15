@@ -4,114 +4,91 @@
 
 ![Bitsy walking, sweeping, waving, dancing, stretching, jumping and sleeping](docs/bitsy.png)
 
-[English](#english) · [Nederlands](#nederlands)
-
 > Unofficial fan project. Not made by or affiliated with Anthropic.
 
-## English
+## Install
 
-**Install** (Windows + [Python 3.8+](https://www.python.org/downloads/)): download `bitsy-claude-pet.zip` from [Releases](../../releases), unzip it, double-click **`install.bat`**. Add `-Autostart` to start Bitsy with Windows, or `-NoClaude` to skip the Claude Code hooks. Remove him with `uninstall.bat`.
+You need **Windows** and **Python 3.8 or newer** ([python.org](https://www.python.org/downloads/), tick *Add python.exe to PATH*).
 
-**Features**
-- Walks on top of the taskbar and across multiple monitors (hops up to higher screens, falls off lower ones)
-- Drag and throw him around; parachute when falling from high up
-- Spin him around a few times and he gets dizzy (rolling eyes, stars, wobbling)
-- Drag a selection box under him while he parachutes down and he lands on it
-- Click him for a command menu: *come to me*, *follow my mouse*, *stay on screen 1/2/3*, *visit screen …*, *stay here*, *sit*, *sleep*, *do a trick*
-- Seven animations: sweeping, waving, looking around, dancing, stretching, jumping jacks, sneezing
-- **Christmas edition** (automatic from 1 December to 6 January): Santa hat, catching snowflakes, and building a snowman with a hat and carrot nose. Every third snowman comes alive with golden magic for a few seconds, then melts
-- Claude Code `Notification` and `Stop` hooks show messages in a compact speech bubble (close with ✕)
-- Notification settings: only when Claude needs you, also when it's done, or all updates (also when a session starts a new task)
-- **Optional:** regular Claude chats too (needs `pip install uiautomation`; reads only button names in the Claude window, never chat text)
-- `Ctrl+Alt+P` sends him away or brings him back
-- Any program can make him talk: send `{"title": "...", "text": "..."}` as JSON to `127.0.0.1:47999`
-- Single Python file, no dependencies besides the standard library (tkinter)
+1. Download `bitsy-claude-pet.zip` from [Releases](../../releases) and unzip it.
+2. Double-click **`install.bat`**.
 
-The installer adds the two hooks to `~/.claude/settings.json`, keeping your existing settings and saving a backup first (`settings.json.bitsy-backup`).
+Bitsy is installed to `%USERPROFILE%\Bitsy`, gets a Start menu shortcut and parachutes onto your screen right away. Installing again updates him and keeps your settings.
 
-## Nederlands
-
-Een klein oranje pixelbeestje dat over je bureaublad loopt en je laat weten wat Claude Code aan het doen is.
-
-Bitsy wandelt bovenop je taakbalk, over al je schermen. Hij doet kunstjes en springt met een parachute als je hem van hoog laat vallen. Als Claude Code je nodig heeft, of klaar is, zegt Bitsy dat in een klein tekstballonnetje. Je krijgt dan geen Windows-melding meer.
-
-### Installeren
-
-Je hebt **Windows** en **Python 3.8 of nieuwer** nodig ([python.org](https://www.python.org/downloads/), vink *Add python.exe to PATH* aan).
-
-1. Download `bitsy-claude-pet.zip` bij [Releases](../../releases) en pak hem uit.
-2. Dubbelklik op **`install.bat`**.
-
-Bitsy komt dan in `%USERPROFILE%\Bitsy` te staan. Je vindt hem in het Startmenu, en hij valt meteen met zijn parachute op je scherm.
-
-Extra opties, op te geven in een terminal in de uitgepakte map:
+Extra options, from a terminal in the unzipped folder:
 
 ```powershell
-.\install.bat -Autostart     # start mee met Windows
-.\install.bat -NoClaude      # zonder Claude Code-meldingen
+.\install.bat -Autostart     # start Bitsy together with Windows
+.\install.bat -NoClaude      # without Claude Code notifications
 ```
 
-Verwijderen kan met **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
+To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 
-### Wat kan Bitsy?
+## What Bitsy does
 
-| Doen | Wat er gebeurt |
+- Walks on top of the taskbar and across multiple monitors (hops up to higher screens, falls off lower ones)
+- Seven tricks: sweeping, waving, looking around, dancing, stretching, jumping jacks, sneezing
+- Shows Claude Code notifications in a compact speech bubble
+- **Christmas edition** (automatic from 1 December to 6 January): a Santa hat, catching snowflakes, and building a snowman with a top hat and a carrot nose. Every third snowman comes alive with golden magic for a few seconds, then melts
+
+![Bitsy in his Santa hat next to a snowman coming alive](docs/bitsy-christmas.png)
+
+## Controls
+
+| Action | What happens |
 |---|---|
-| **Kort klikken** (of rechtermuisknop) | Het commandomenu opent |
-| **Slepen** | Je pakt hem op. Gooi hem gerust weg. Valt hij van hoog, dan gaat zijn parachute open |
-| **Rondjes draaien** | Draai hem een paar keer rond terwijl je hem vasthoudt: hij wordt duizelig |
-| **Selectievak** | Trek een selectievak onder hem terwijl hij aan zijn parachute hangt: hij landt erop. Laat je los, dan valt hij verder |
-| **Ctrl+Alt+P** | Hij gaat weg, of komt terug boven je muis |
+| **Click** (or right-click) | Opens the command menu |
+| **Drag** | Pick him up and throw him. Dropped from high up, he opens his parachute |
+| **Spin him around** | Spin him in a few circles while holding him and he gets dizzy |
+| **Selection box** | Drag a selection box under him while he parachutes and he lands on it. Let go and he falls further |
+| **Ctrl+Alt+P** | Sends him away, or brings him back above your mouse |
 
-**Commando's in het menu**
+**Command menu**
 
-- **Kom naar mij** / **Volg mijn muis**
-- **Spring**
-- **Schermen**: *Loop over alle schermen*, *Blijf op scherm 1/2/3*, *Even naar scherm …*
-- **Blijf hier staan**, **Ga zitten**, **Ga slapen**
-- **Doe een kunstje**: vegen, zwaaien, rondkijken, dansen, uitrekken, jumping jacks, niezen
-- **Meldingen**: *Alleen als Claude mij nodig heeft*, *Ook als Claude klaar is* of *Alle updates*, en *Ook gewone chats* (daarvoor moet `uiautomation` geïnstalleerd zijn: `pip install uiautomation`)
-- **Kerst**: *Automatisch* (1 december tot 6 januari), *Altijd aan* of *Uit*
-- **Alle meldingen sluiten**, **Ga weg**, **Sluiten**
+- **Come to me** / **Follow my mouse** / **Jump**
+- **Screens**: *Walk across all screens*, *Stay on screen 1/2/3*, *Visit screen …*
+- **Stay here**, **Sit down**, **Go to sleep**
+- **Do a trick**: any of the tricks above, plus *Catch snowflakes* and *Build a snowman* at Christmas time
+- **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, and *Regular chats too*
+- **Christmas**: *Automatic*, *Always on* or *Off*
+- **Close all notifications**, **Go away**, **Quit**
 
-**Kersteditie**: in de kersttijd draagt Bitsy een kerstmuts, vangt hij sneeuwvlokken en bouwt hij sneeuwpoppen met een hoge hoed en een wortelneus. Elke derde sneeuwpop komt met gouden magie een paar seconden tot leven en smelt daarna. Je kunt beide ook kiezen bij *Doe een kunstje*.
+**Notifications**: click the ✕ or the bubble to close one; right-click the bubble to close them all.
 
-![Bitsy met kerstmuts en een sneeuwpop die tot leven komt](docs/bitsy-kerst.png)
+## Claude Code integration
 
-**Meldingen**: klik op het ✕ of op de ballon om er één te sluiten. Met de rechtermuisknop op de ballon sluit je ze allemaal.
+`install.bat` adds three hooks to `~/.claude/settings.json`. Your existing settings are kept and a backup is saved first (`settings.json.bitsy-backup`). The hooks run in the background, so Claude never waits for them.
 
-### Koppeling met Claude Code
+- **Notification**: Claude is waiting for your permission or answer
+- **Stop**: Claude has finished its task
+- **UserPromptSubmit**: Claude starts a new task (only shown with *All updates*)
 
-`install.bat` zet twee hooks in `~/.claude/settings.json`. Er wordt eerst een back-up gemaakt (`settings.json.bitsy-backup`).
-
-- **Notification**: Claude wacht op je toestemming of je antwoord.
-- **Stop**: Claude is klaar met zijn taak.
-- **UserPromptSubmit**: Claude begint aan een nieuwe opdracht (alleen zichtbaar bij *Alle updates*).
-
-Beide roepen `notify.py` aan. Dat script stuurt de melding naar Bitsy op `127.0.0.1:47999`, en draait Bitsy niet, dan gebeurt er niets. Andere programma's kunnen Bitsy ook iets laten zeggen:
+All three run `notify.py`, which sends the message to Bitsy on `127.0.0.1:47999`. If Bitsy is not running, nothing happens. Other programs can make him talk too:
 
 ```python
 import json, socket
 with socket.create_connection(("127.0.0.1", 47999)) as s:
-    s.sendall(json.dumps({"title": "Hallo", "text": "Ik ben Bitsy!"}).encode())
+    s.sendall(json.dumps({"title": "Hello", "text": "I'm Bitsy!"}).encode())
 ```
 
-Wil je de bannermeldingen van de Claude-app zelf uitzetten? Dat doe je in de app onder **Instellingen → Meldingen**.
+**Regular chats (optional):** install the `uiautomation` package (`pip install uiautomation`) and turn on *Notifications → Regular chats too*. Bitsy then also tells you when a regular Claude chat has finished answering. He only reads button names in the Claude desktop window (such as *Stop response*), never what you type or what Claude answers. This may break when the Claude app changes.
 
-### Aanpassen
+To turn off the Claude desktop app's own banner notifications, go to **Settings → Notifications** in the app.
 
-Bovenaan `bitsy.pyw` staan een paar instellingen die je makkelijk kunt veranderen: `S` (grootte), `G` (zwaartekracht) en de kleuren `BODY`, `DARK` en `EYE`. Een nieuw kunstje is een functie `act_…(t, pet)` die een houding teruggeeft. Zet hem daarna in `ACTIONS` en `ACTION_NAMES`.
+## Customising
 
-### Bestanden
+At the top of `bitsy.pyw` you can easily change `S` (size), `G` (gravity) and the colours `BODY`, `DARK` and `EYE`. A new trick is a function `act_…(t, pet)` that returns a pose; add it to `ACTIONS` and `ACTION_NAMES`.
 
-| Bestand | Waarvoor |
+## Files
+
+| File | Purpose |
 |---|---|
-| `bitsy.pyw` | Bitsy zelf (Python + tkinter, geen extra pakketten) |
-| `notify.py` | Claude Code-hook die meldingen naar Bitsy stuurt |
-| `claude_hooks.py` | Zet de hooks in Claude Code of haalt ze weg |
-| `install.bat` / `install.ps1` | Installeren |
-| `uninstall.bat` / `uninstall.ps1` | Verwijderen |
+| `bitsy.pyw` | Bitsy himself (Python + tkinter, no extra packages needed) |
+| `notify.py` | Claude Code hook that sends notifications to Bitsy |
+| `claude_hooks.py` | Adds the hooks to Claude Code or removes them |
+| `install.bat` / `install.ps1` | Install |
+| `uninstall.bat` / `uninstall.ps1` | Uninstall |
 
-### Licentie
+## License
 
-MIT, zie [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
