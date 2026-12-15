@@ -1,5 +1,7 @@
 # Bitsy – Claude Pet
 
+[![Tests](https://github.com/pinecomet/bitsy-claude-pet/actions/workflows/tests.yml/badge.svg)](https://github.com/pinecomet/bitsy-claude-pet/actions/workflows/tests.yml)
+
 **A tiny pixel desktop pet for [Claude Code](https://claude.com/claude-code) on Windows.** Bitsy walks along the top of your taskbar across all your monitors, does little tricks, parachutes down when you drop him, and tells you in a small speech bubble when Claude Code needs you or has finished, instead of Windows toast notifications.
 
 ![Bitsy walking, sweeping, waving, dancing, stretching, jumping and sleeping](docs/bitsy.png)
@@ -96,6 +98,10 @@ At the top of `bitsy.pyw` you can easily change `S` (size), `G` (gravity) and th
 ## Language
 
 Choose the language via click Bitsy → **Language**: English, 中文 (Mandarin Chinese), हिन्दी (Hindi), Español, Français, العربية (Arabic), বাংলা (Bengali), Português, Русский (Russian), اردو (Urdu) and Nederlands (Dutch). English is the default. The setting is remembered. Arabic and Urdu menus are fully right-to-left; inside the speech bubbles the order of numbers and English names in a sentence can look slightly off, because tkinter cannot lay out right-to-left text.
+
+## Tests
+
+Run `python tests/test_bitsy.py` on Windows. The tests also run automatically on GitHub for every change.
 
 ## License
 

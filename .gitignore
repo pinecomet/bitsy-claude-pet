@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 dist/
 config.json
+tests/_notify_test.py
