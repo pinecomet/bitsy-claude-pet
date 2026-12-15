@@ -708,6 +708,18 @@ def chat_watch_available():
         return False
 
 
+def claude_button_names(auto, w):
+    """Names of all buttons in the Claude window. Lets UI Automation search for
+    the buttons itself (about 10x faster than walking every element)."""
+    try:
+        ui = auto.uiautomation._AutomationClient.instance().IUIAutomation
+        found = w.Element.FindAll(4, ui.CreatePropertyCondition(30003, 50000))  # descendants, buttons
+        return {n for n in (found.GetElement(i).CurrentName for i in range(found.Length)) if n}
+    except Exception:
+        return {c.Name for c, _ in auto.WalkControl(w, maxDepth=60)
+                if c.ControlTypeName == "ButtonControl" and c.Name}
+
+
 def chat_watcher(pet):
     """Checks the Claude window to see whether a regular chat is answering.
     Only reads button names (such as 'Stop'), never the chat text."""
@@ -723,13 +735,10 @@ def chat_watcher(pet):
                 continue
             try:
                 w = auto.WindowControl(searchDepth=1, ClassName="Chrome_WidgetWin_1", Name="Claude")
-                if not w.Exists(0, 0):
+                if not w.Exists(0, 0) or user32.IsIconic(w.NativeWindowHandle):
                     time.sleep(3)
                     continue
-                names = set()
-                for c, _ in auto.WalkControl(w, maxDepth=60):
-                    if c.ControlTypeName == "ButtonControl" and c.Name:
-                        names.add(c.Name)
+                names = claude_button_names(auto, w)
                 # regular chat: button 'Stop response'; Code session: button 'Stop'
                 busy = "Stop response" in names
                 composer = any(n.startswith("Model: ") for n in names)
@@ -745,7 +754,7 @@ def chat_watcher(pet):
                                     "args": [secs]})
             except Exception:
                 pass
-            time.sleep(1.5)
+            time.sleep(2.0)
 
 
 # ---------- the pet ----------
@@ -1151,11 +1160,13 @@ class Pet:
         """Shows a notification if it matches the chosen setting."""
         kind = msg.get("kind", "need")
         level = self.cfg.get("level", "done")
-        allowed = {"need": 0, "done": 1, "all": 2}[level]
+        allowed = {"need": 0, "done": 1, "all": 2}.get(level, 1)
         if RANK.get(kind, 0) > allowed:
             return
         if msg.get("source") == "chat" and not self.cfg.get("chats", False):
             return
+        if (self.hidden or self.leaving) and kind != "need":
+            return                                # sent away: only come back when Claude needs you
         self.come_back()
         title, text = msg.get("title", ""), msg.get("text", "")
         T = self.T
@@ -1261,6 +1272,12 @@ class Pet:
 
     # ----- drawing -----
     def draw(self, pose):
+        # only redraw when the picture changes (moving the window is cheap)
+        sig = (repr(sorted(pose.items(), key=lambda kv: kv[0])), self.chute, self.dir,
+               (self.tick // 15) if pose.get("sleep") else 0)
+        if sig == getattr(self, "last_sig", None):
+            return
+        self.last_sig = sig
         c = self.c
         c.delete("all")
 
