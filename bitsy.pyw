@@ -171,11 +171,32 @@ def body_cells(pose, face):
         for c, ch in enumerate(row):
             if ch == "#":
                 cells.append((c, r, SHADE if back(c) else BODY))
+    # kerstmuts (voor face = -1; punt hangt naar achteren)
+    if pose.get("hat"):
+        for c, r, color in SANTA_HAT:
+            cells.append((c if face < 0 else 13 - c, r + shift, color))
     # spullen (bezem, stofwolkjes, ...) in lijf-coordinaten voor face = -1
     for c, r, color in pose.get("props", []):
         cells.append((c if face < 0 else 13 - c, r, color))
     hop = pose.get("hop", 0)
     return [(c, r - hop, color) for c, r, color in cells]
+
+
+# ---------- kerst ----------
+HAT_RED, HAT_DARK, FUR = "#C8312F", "#9E2422", "#F4F1EA"
+SANTA_HAT = ([(c, -1, FUR) for c in range(1, 13)] +
+             [(c, -2, HAT_RED if c < 9 else HAT_DARK) for c in range(3, 11)] +
+             [(c, -3, HAT_RED if c < 9 else HAT_DARK) for c in range(5, 11)] +
+             [(c, -4, HAT_RED if c < 10 else HAT_DARK) for c in range(7, 12)] +
+             [(c, -5, HAT_DARK) for c in range(10, 13)] +
+             [(13, -5, FUR), (14, -5, FUR), (13, -6, FUR), (14, -6, FUR)])
+SNOW, SNOW_SHADE, COAL, CARROT, TWIG = "#F4F7FB", "#C9D6E3", "#222222", "#E8743B", "#7A5230"
+GOLD, GOLD_LIGHT, PUDDLE = "#F2C94C", "#FFF1B8", "#BFD7EA"
+
+
+def is_xmas_season():
+    t = time.localtime()
+    return t.tm_mon == 12 or (t.tm_mon == 1 and t.tm_mday <= 6)
 
 
 def broom(frame):
@@ -261,13 +282,241 @@ def act_sneeze(t, pet):
     return {}
 
 
+def act_catch_snow(t, pet):
+    """Sneeuwvlokken dwarrelen rond hem; hij kijkt omhoog en hapt ze weg."""
+    if t > 240:
+        pet.flakes = []
+        return None
+    if t == 0:
+        pet.flakes = []
+    if t < 200 and t % 7 == 0:
+        pet.flakes.append([random.uniform(1, COLS - 2), PAD - 6.0, random.uniform(-0.04, 0.04)])
+    for f in pet.flakes:
+        f[1] += 0.12
+        f[0] += f[2] + math.sin((t + f[1] * 10) / 9) * 0.03
+    pet.flakes = [f for f in pet.flakes if f[1] < PAD + 8]
+    jump = (t // 45) % 2 == 1 and t % 45 < 12
+    if jump and t % 45 == 0:
+        near = [f for f in pet.flakes if f[1] > PAD - 4]
+        if near:
+            pet.flakes.remove(near[0])           # gevangen!
+    return {"eye_dx": 0, "eye_dy": -1, "hop": 1 if jump else 0,
+            "arm_front": 2 if jump else 1, "arm_back": 1,
+            "flakes": [(f[0], f[1]) for f in pet.flakes]}
+
+
+def act_build_snowman(t, pet):
+    """Rolt een sneeuwpop naast zich op; elke derde komt tot leven."""
+    BUILD = 270
+    if t == 0:
+        if pet.snowman is not None:
+            return None
+        pet.snowman = Snowman(pet)
+        if pet.snowman.win is None:
+            pet.snowman = None
+            return None
+    sm = pet.snowman
+    if sm is None:
+        return None
+    if t <= BUILD:
+        sm.progress = t / BUILD
+        if t % 9 == 0 and random.random() < 0.5:
+            pet.flakes = []
+        f = (t // 10) % 2
+        return {"eye_dx": pet.dir, "crouch": 1 if f else 0,
+                "arm_front": 1 if f else 0, "arm_back": 0, "legs": "stand"}
+    sm.finish()
+    if sm.alive:
+        pet.action, pet.act_t = "watch_snowman", 0
+        return {"eye_dx": pet.dir, "arm_front": 3}
+    return None
+
+
+def act_watch_snowman(t, pet):
+    """Kijkt toe terwijl de pop leeft (blij) en smelt (verdrietig)."""
+    sm = pet.snowman
+    if sm is None or sm.phase not in ("magic", "alive", "melt"):
+        return None
+    if sm.phase == "magic":
+        return {"eye_dx": pet.dir, "eye_dy": -1, "arm_front": 2, "arm_back": 2}
+    if sm.phase == "alive":
+        up = (t // 10) % 2
+        return {"eye_dx": pet.dir, "hop": up, "arm_front": 3 if up else 2,
+                "legs": "walk1" if up else "stand"}
+    return {"eye_dx": pet.dir, "crouch": 1, "blink": True}
+
+
+class Snowman:
+    """Een sneeuwpop in een eigen doorzichtig venster naast Bitsy."""
+    COLS_, ROWS_ = 18, 28
+
+    def __init__(self, pet):
+        self.pet = pet
+        self.progress = 0.0
+        self.phase = "build"
+        self.t = 0
+        self.alive = False
+        w, h = self.COLS_ * S, self.ROWS_ * S
+        feet = pet.y + HT
+        body_l = pet.x + BX * S
+        if pet.dir < 0:
+            sx = body_l - w - S
+        else:
+            sx = body_l + 14 * S + S
+        m = pet.nearest_mon(pet.cx)
+        if sx < m.l or sx + w > m.r:             # geen plek: andere kant
+            pet.dir *= -1
+            sx = body_l - w - S if pet.dir < 0 else body_l + 14 * S + S
+        if sx < m.l or sx + w > m.r:
+            self.win = None
+            return
+        self.face = -pet.dir                     # kijkt naar Bitsy
+        self.win = tk.Toplevel(pet.root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.config(bg=KEY)
+        self.win.attributes("-transparentcolor", KEY)
+        self.c = tk.Canvas(self.win, width=w, height=h, bg=KEY, highlightthickness=0, bd=0)
+        self.c.pack()
+        self.win.geometry(f"{w}x{h}+{int(sx)}+{int(feet - h)}")
+        self.alpha = 1.0
+
+    def finish(self):
+        if self.phase != "build":
+            return
+        self.progress = 1.0
+        self.pet.snow_builds += 1
+        self.alive = self.pet.snow_builds % 3 == 0      # elke derde komt tot leven
+        self.phase = "magic" if self.alive else "idle"
+        self.t = 0
+
+    def start_melt(self):
+        if self.phase not in ("melt", "gone"):
+            self.phase, self.t = "melt", 0
+
+    def destroy(self):
+        self.phase = "gone"
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+
+    # ----- tekenen -----
+    def disc(self, cx, cy, r):
+        out = []
+        for j in range(int(cy - r) - 1, int(cy + r) + 2):
+            for i in range(int(cx - r) - 1, int(cx + r) + 2):
+                dx, dy = i + 0.5 - cx, j + 0.5 - cy
+                if dx * dx + dy * dy <= r * r:
+                    shade = dx * 0.6 + dy > r * 0.45
+                    out.append((i, j, SNOW_SHADE if shade else SNOW))
+        return out
+
+    def cells(self):
+        p, f = self.progress, self.face
+        cx = 9.0
+        cells = []
+
+        def grow(a, b):
+            return max(0.0, min(1.0, (p - a) / (b - a)))
+        rb, rm, rh = 5.2 * grow(0.0, 0.40), 4.2 * grow(0.40, 0.65), 3.2 * grow(0.65, 0.82)
+        if rb > 0.6:
+            cells += self.disc(cx, 22.3, max(rb, 1))
+        if rm > 0.6:
+            cells += self.disc(cx, 14.6, max(rm, 1))
+        if rh > 0.6:
+            cells += self.disc(cx, 8.0, max(rh, 1))
+        if p >= 0.86:                             # ogen, mond, knopen
+            blink = self.phase == "alive" and self.t % 50 > 45
+            if not blink:
+                cells += [(7, 7, COAL), (10, 7, COAL)]
+            if self.phase in ("alive", "magic"):
+                cells += [(7, 10, COAL), (8, 11, COAL), (9, 11, COAL), (10, 10, COAL)]
+            else:
+                cells += [(8, 10, COAL), (9, 10, COAL)]
+            cells += [(9, 13, COAL), (9, 15, COAL), (9, 17, COAL)]
+        if p >= 0.92:                             # wortelneus, naar Bitsy toe
+            for k in range(3):
+                cells.append((9 + (k + 1) * f if f > 0 else 8 - k, 8, CARROT))
+        if p >= 0.97:                             # hoge hoed
+            cells += [(c, 4, COAL) for c in range(5, 13)]
+            cells += [(c, 3, HAT_RED) for c in range(6, 12)]
+            cells += [(c, 2, COAL) for c in range(6, 12)]
+            cells += [(c, 1, "#55555E") for c in range(6, 12)]     # lichtere rand: zichtbaar op donker
+        if self.phase in ("alive",) or (self.phase == "magic" and self.t > 40):
+            wave = (self.t // 8) % 2 if self.phase == "alive" else 0
+            for side in (-1, 1):
+                pts = [(4, 14), (3, 13), (2, 12 - wave), (1, 11 - 2 * wave)]
+                for c, r in pts:
+                    cells.append((c if side < 0 else 17 - c, r, TWIG))
+        return cells
+
+    def draw(self):
+        c = self.c
+        c.delete("all")
+        cells = self.cells()
+        hop = 0
+        if self.phase == "alive":
+            hop = 1 if (self.t // 10) % 3 == 1 else 0
+        melt = 0.0
+        if self.phase == "melt":
+            melt = min(1.0, self.t / 150)
+        bottom = self.ROWS_ - 1
+        if melt:
+            # alles zakt in elkaar en verdwijnt in een plas
+            drop = melt * 22
+            cells = [(i, j + drop, col) for i, j, col in cells]
+            cells = [(i, j, col) for i, j, col in cells if j <= bottom - 0.5]
+            half = 2 + 6 * melt
+            cells += [(i, bottom, PUDDLE) for i in range(int(9 - half), int(9 + half))]
+        gold = self.phase == "magic" and 70 < self.t < 90
+        for i, j, col in cells:
+            if gold and col in (SNOW, SNOW_SHADE):
+                col = GOLD_LIGHT
+            x0, y0 = i * S, (j - hop) * S
+            c.create_rectangle(x0, y0, x0 + S, y0 + S, fill=col, outline=col)
+        if self.phase == "magic":                 # gouden vonken die rond de pop draaien
+            for k in range(12):
+                a = self.t / 7 + k * math.pi / 6
+                rad = (9 - self.t / 12) if self.t < 90 else 2
+                rad = max(1.5, rad)
+                px = 9 * S + math.cos(a) * rad * S
+                py = (15 - (self.t / 10) % 12 + k % 4) * S + math.sin(a) * rad * S * 0.5
+                col = GOLD if k % 2 else GOLD_LIGHT
+                c.create_rectangle(px, py, px + S - 1, py + S - 1, fill=col, outline=col)
+
+    def update(self):
+        if self.win is None:
+            return False
+        self.t += 1
+        if self.phase == "magic" and self.t > 100:
+            self.phase, self.t = "alive", 0
+        elif self.phase == "alive" and self.t > 160:
+            self.start_melt()
+        elif self.phase == "idle" and self.t > 30 * 40:     # ~40 s later smelt hij
+            self.start_melt()
+        elif self.phase == "melt" and self.t > 150:
+            self.alpha -= 0.05
+            if self.alpha <= 0:
+                self.destroy()
+                return False
+            self.win.attributes("-alpha", self.alpha)
+        self.draw()
+        if self.t % 20 == 0:
+            self.win.attributes("-topmost", True)
+        return True
+
+
 ACTION_NAMES = {"sweep": "Vegen", "wave": "Zwaaien", "look": "Rondkijken",
                 "dance": "Dansen", "stretch": "Uitrekken",
                 "jumpjacks": "Jumping jacks", "sneeze": "Niezen"}
 
+XMAS_ACTIONS = {"catch_snow": "Sneeuwvlokken vangen", "build_snowman": "Sneeuwpop bouwen"}
+
 ACTIONS = {"sweep": act_sweep, "wave": act_wave, "look": act_look,
            "dance": act_dance, "stretch": act_stretch,
-           "jumpjacks": act_jumpjacks, "sneeze": act_sneeze}
+           "jumpjacks": act_jumpjacks, "sneeze": act_sneeze,
+           "catch_snow": act_catch_snow, "build_snowman": act_build_snowman,
+           "watch_snowman": act_watch_snowman}
 
 
 # ---------- schermen ----------
@@ -402,6 +651,9 @@ class Pet:
         self.lb_down = False
         self.on_sel = False
         self.dizzy_until = 0
+        self.snowman = None
+        self.snow_builds = 0
+        self.flakes = []
         self.messages = []
         self.cfg = load_config()
         self.chat_q = queue.Queue()
@@ -535,6 +787,11 @@ class Pet:
         am.add_command(label="Verrassing!", command=lambda: self.start_action())
         for key, label in ACTION_NAMES.items():
             am.add_command(label=label, command=lambda k=key: self.start_action(k))
+        if self.is_xmas():
+            am.add_separator()
+            for key, label in XMAS_ACTIONS.items():
+                am.add_command(label=label, command=lambda k=key: self.start_action(k),
+                               state="disabled" if (key == "build_snowman" and self.snowman) else "normal")
         m.add_cascade(label="Doe een kunstje", menu=am)
         m.add_separator()
         if self.bubble is not None or self.messages:
@@ -552,6 +809,13 @@ class Pet:
                            state="normal" if chat_watch_available() else "disabled",
                            command=lambda: self.set_cfg(chats=self.v_chats.get()))
         m.add_cascade(label="Meldingen", menu=nm)
+        km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        self.v_xmas = tk.StringVar(value=self.cfg.get("xmas", "auto"))
+        for key, label in (("auto", "Automatisch (december tot 6 januari)"),
+                           ("on", "Altijd aan"), ("off", "Uit")):
+            km.add_radiobutton(label=label, variable=self.v_xmas, value=key,
+                               command=lambda kk=key: self.set_cfg(xmas=kk))
+        m.add_cascade(label="Kerst", menu=km)
         m.add_command(label="Ga weg  (Ctrl+Alt+P)", command=self.leave)
         m.add_command(label="Sluiten", command=self.quit)
         m.tk_popup(x, y)
@@ -837,6 +1101,10 @@ class Pet:
             c.create_text((BX + col) * S, (PAD + row) * S, text=txt, fill=BODY,
                           font=("Segoe UI Symbol", 12, "bold"))
 
+        for fx, fy in pose.get("flakes", []):     # sneeuwvlokken
+            x0, y0 = fx * S, fy * S
+            c.create_rectangle(x0, y0, x0 + S - 2, y0 + S - 2, fill="#F4F7FB", outline="#DDE6EF")
+
         if "stars" in pose:                     # sterretjes rond zijn hoofd
             for i in range(3):
                 a = pose["stars"] / 6 + i * 2 * math.pi / 3
@@ -851,9 +1119,20 @@ class Pet:
                 c.create_text((BX + 11) * S + n * S, (PAD - n) * S,
                               text="z", fill=BODY, font=("Consolas", 9 + n * 3, "bold"))
 
+    def is_xmas(self):
+        mode = self.cfg.get("xmas", "auto")
+        return mode == "on" or (mode == "auto" and is_xmas_season())
+
     def start_action(self, name=None):
         self.asleep = False
-        self.action = name or random.choice(list(ACTIONS))
+        if not name:
+            pool = list(ACTION_NAMES)
+            if self.is_xmas():
+                pool += list(XMAS_ACTIONS) * 2               # in de kersttijd vaker
+                if self.snowman is not None:
+                    pool.remove("build_snowman"); pool.remove("build_snowman")
+            name = random.choice(pool)
+        self.action = name
         self.act_t = 0
         self.state = "action"
 
@@ -1010,12 +1289,21 @@ class Pet:
         elif random.random() < 0.01:
             self.blink = 6
 
+        xmas = self.is_xmas()
         if self.asleep:
-            self.draw({"crouch": 2, "sleep": True})
+            self.draw({"crouch": 2, "sleep": True, "hat": xmas})
         else:
-            pose = {"legs": legs, "blink": self.blink > 0}
+            pose = {"legs": legs, "blink": self.blink > 0, "hat": xmas}
             pose.update(extra)
             self.draw(pose)
+
+        # sneeuwpop bijwerken
+        if self.snowman is not None:
+            if self.snowman.phase == "build" and not (
+                    self.state == "action" and self.action == "build_snowman"):
+                self.snowman.start_melt()              # onderbroken: hij smelt
+            if not self.snowman.update():
+                self.snowman = None
         dy = 0
         self.root.geometry(f"{WT}x{HT}+{int(self.x + sway)}+{int(self.y) + dy}")
         self.place_bubble(self.x + sway, self.y + dy)
@@ -1033,6 +1321,9 @@ class Pet:
             if ncx < self.mons[0].l - WT or ncx > max(m.r for m in self.mons) + WT:
                 self.hidden = True
                 self.leaving = False
+                if self.snowman is not None:
+                    self.snowman.destroy()
+                    self.snowman = None
                 if self.bubble is not None:
                     self.bubble.destroy()
                     self.bubble = None
