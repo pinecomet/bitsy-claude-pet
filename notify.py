@@ -19,21 +19,21 @@ except ValueError:
 
 project = os.path.basename((data.get("cwd") or "").rstrip("\\/")) or "Claude"
 
+# Bitsy writes the title and default texts in the chosen language;
+# this script only sends what happened.
+prompt = ""
 if kind == "stop":
     if data.get("stop_hook_active"):
         sys.exit(0)
-    text = data.get("last_assistant_message") or "I'm done."
-    title = f"Done · {project}"
+    text = data.get("last_assistant_message") or ""
     level = "done"
 elif kind == "prompt":
-    prompt = " ".join(str(data.get("prompt", "")).split())
-    text = f"On it: \u201c{prompt[:90]}\u201d" if prompt else "On it."
-    title = f"Working · {project}"
+    prompt = " ".join(str(data.get("prompt", "")).split())[:90]
+    text = ""
     level = "progress"
 else:
+    text = data.get("message") or ""
     level = "need"
-    text = data.get("message") or "Claude needs you."
-    title = data.get("title") or f"Claude · {project}"
 
 text = " ".join(str(text).split())
 if len(text) > 140:
@@ -41,8 +41,8 @@ if len(text) > 140:
 
 try:
     with socket.create_connection(("127.0.0.1", 47999), timeout=1) as s:
-        s.sendall(json.dumps({"title": title, "text": text, "kind": level,
-                              "source": "code"}).encode("utf-8"))
+        s.sendall(json.dumps({"kind": level, "source": "code", "project": project,
+                              "text": text, "prompt": prompt}).encode("utf-8"))
 except OSError:
     pass
 sys.exit(0)

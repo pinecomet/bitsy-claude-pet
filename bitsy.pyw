@@ -22,6 +22,8 @@ import random
 import socket
 import sys
 import tkinter as tk
+
+from translations import LANGUAGES, tr
 from ctypes import wintypes
 
 # pythonw has no console: give print output a safe place to go
@@ -596,12 +598,13 @@ def chat_watcher(pet):
                 if busy and busy_since is None:
                     busy_since = time.time()
                     pet.chat_q.put({"kind": "progress", "source": "chat",
-                                    "title": "Chat", "text": "Claude is answering..."})
+                                    "key": ("Chat", "Claude is answering...")})
                 elif not busy and busy_since is not None and composer:
                     secs = int(time.time() - busy_since)
                     busy_since = None
-                    pet.chat_q.put({"kind": "done", "source": "chat", "title": "Chat done",
-                                    "text": f"Claude has finished answering ({secs} s)."})
+                    pet.chat_q.put({"kind": "done", "source": "chat",
+                                    "key": ("Chat done", "Claude has finished answering ({0} s)."),
+                                    "args": [secs]})
             except Exception:
                 pass
             time.sleep(1.5)
@@ -745,80 +748,91 @@ class Pet:
 
     # ----- command menu -----
     def show_commands(self, x, y):
+        T = self.T
         m = tk.Menu(self.root, tearoff=0, font=("Segoe UI", 10))
         here = self.nearest_mon(self.cx)
-        m.add_command(label="Come to me", command=self.cmd_come)
+        m.add_command(label=T("Come to me"), command=self.cmd_come)
         self.v_follow = tk.BooleanVar(value=self.follow)
-        m.add_checkbutton(label="Follow my mouse", variable=self.v_follow,
+        m.add_checkbutton(label=T("Follow my mouse"), variable=self.v_follow,
                           command=lambda: self.cmd_follow(self.v_follow.get()))
-        m.add_command(label="Jump", command=lambda: self.jump(17))
+        m.add_command(label=T("Jump"), command=lambda: self.jump(17))
         m.add_separator()
 
         sm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         n = len(self.mons)
         names = []
         for k, mon in enumerate(self.mons):
-            where = "left" if k == 0 else ("right" if k == n - 1 else "middle")
-            names.append(f"screen {k + 1} ({where})" if n > 1 else "screen 1")
+            where = T("left") if k == 0 else (T("right") if k == n - 1 else T("middle"))
+            names.append(T("screen {0} ({1})", k + 1, where) if n > 1 else T("screen 1"))
         cur = next((k for k, mon in enumerate(self.mons) if mon.l == self.home_l), -1)
         self.v_home = tk.IntVar(value=cur)
-        sm.add_radiobutton(label="Walk across all screens", variable=self.v_home, value=-1,
+        sm.add_radiobutton(label=T("Walk across all screens"), variable=self.v_home, value=-1,
                            command=lambda: self.cmd_home_screen(None))
         for k, mon in enumerate(self.mons):
-            sm.add_radiobutton(label="Stay on " + names[k], variable=self.v_home, value=k,
+            sm.add_radiobutton(label=T("Stay on {0}", names[k]), variable=self.v_home, value=k,
                                command=lambda mm=mon: self.cmd_home_screen(mm))
         if n > 1:
             sm.add_separator()
             for k, mon in enumerate(self.mons):
                 is_here = mon.l == here.l
-                sm.add_command(label=("Visit " + names[k]) + ("  (I am here)" if is_here else ""),
+                sm.add_command(label=T("Visit {0}", names[k]) + (T("  (I am here)") if is_here else ""),
                                command=lambda mm=mon: self.cmd_goto_screen(mm),
                                state="disabled" if is_here else "normal")
-        m.add_cascade(label="Screens", menu=sm)
+        m.add_cascade(label=T("Screens"), menu=sm)
 
         self.v_stay = tk.BooleanVar(value=self.stay)
-        m.add_checkbutton(label="Stay here", variable=self.v_stay,
+        m.add_checkbutton(label=T("Stay here"), variable=self.v_stay,
                           command=lambda: self.cmd_stay(self.v_stay.get()))
-        m.add_command(label="Sit down", command=self.cmd_sit)
-        m.add_command(label="Wake up" if self.asleep else "Go to sleep",
+        m.add_command(label=T("Sit down"), command=self.cmd_sit)
+        m.add_command(label=T("Wake up") if self.asleep else T("Go to sleep"),
                       command=self.toggle_sleep)
 
         am = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
-        am.add_command(label="Surprise me!", command=lambda: self.start_action())
+        am.add_command(label=T("Surprise me!"), command=lambda: self.start_action())
         for key, label in ACTION_NAMES.items():
-            am.add_command(label=label, command=lambda k=key: self.start_action(k))
+            am.add_command(label=T(label), command=lambda k=key: self.start_action(k))
         if self.is_xmas():
             am.add_separator()
             for key, label in XMAS_ACTIONS.items():
-                am.add_command(label=label, command=lambda k=key: self.start_action(k),
+                am.add_command(label=T(label), command=lambda k=key: self.start_action(k),
                                state="disabled" if (key == "build_snowman" and self.snowman) else "normal")
-        m.add_cascade(label="Do a trick", menu=am)
+        m.add_cascade(label=T("Do a trick"), menu=am)
         m.add_separator()
         if self.bubble is not None or self.messages:
-            m.add_command(label="Close all notifications", command=self.clear_messages)
+            m.add_command(label=T("Close all notifications"), command=self.clear_messages)
         nm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_level = tk.StringVar(value=self.cfg.get("level", "done"))
         for key, label in LEVELS:
-            nm.add_radiobutton(label=label, variable=self.v_level, value=key,
+            nm.add_radiobutton(label=T(label), variable=self.v_level, value=key,
                                command=lambda kk=key: self.set_cfg(level=kk))
         nm.add_separator()
         self.v_chats = tk.BooleanVar(value=self.cfg.get("chats", False))
-        nm.add_checkbutton(label="Regular chats too (not only Code)" +
-                           ("" if chat_watch_available() else "  - not available"),
+        nm.add_checkbutton(label=T("Regular chats too (not only Code)") +
+                           ("" if chat_watch_available() else T("  - not available")),
                            variable=self.v_chats,
                            state="normal" if chat_watch_available() else "disabled",
                            command=lambda: self.set_cfg(chats=self.v_chats.get()))
-        m.add_cascade(label="Notifications", menu=nm)
+        m.add_cascade(label=T("Notifications"), menu=nm)
         km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_xmas = tk.StringVar(value=self.cfg.get("xmas", "auto"))
         for key, label in (("auto", "Automatic (December to 6 January)"),
                            ("on", "Always on"), ("off", "Off")):
-            km.add_radiobutton(label=label, variable=self.v_xmas, value=key,
+            km.add_radiobutton(label=T(label), variable=self.v_xmas, value=key,
                                command=lambda kk=key: self.set_cfg(xmas=kk))
-        m.add_cascade(label="Christmas", menu=km)
-        m.add_command(label="Go away  (Ctrl+Alt+P)", command=self.leave)
-        m.add_command(label="Quit", command=self.quit)
+        m.add_cascade(label=T("Christmas"), menu=km)
+        lm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        self.v_lang = tk.StringVar(value=self.cfg.get("lang", "en"))
+        for code, name in LANGUAGES:
+            lm.add_radiobutton(label=name, variable=self.v_lang, value=code,
+                               command=lambda cc=code: self.set_cfg(lang=cc))
+        m.add_cascade(label=T("Language") + "  (Language)" if self.cfg.get("lang", "en") != "en" else "Language", menu=lm)
+        m.add_command(label=T("Go away  (Ctrl+Alt+P)"), command=self.leave)
+        m.add_command(label=T("Quit"), command=self.quit)
         m.tk_popup(x, y)
+
+    def T(self, text, *args):
+        """Text in the chosen language."""
+        return tr(text, self.cfg.get("lang", "en"), *args)
 
     def set_cfg(self, **kw):
         self.cfg.update(kw)
@@ -988,7 +1002,21 @@ class Pet:
         if msg.get("source") == "chat" and not self.cfg.get("chats", False):
             return
         self.come_back()
-        self.say(msg.get("title", ""), msg.get("text", ""))
+        title, text = msg.get("title", ""), msg.get("text", "")
+        T = self.T
+        if "project" in msg:                      # from notify.py: compose in the chosen language
+            proj = msg["project"]
+            if kind == "done":
+                title, text = T("Done · {0}", proj), text or T("I'm done.")
+            elif kind == "progress":
+                p = msg.get("prompt", "")
+                title, text = T("Working · {0}", proj), (T("On it: “{0}”", p[:90]) if p else T("On it."))
+            else:
+                title, text = T("Claude · {0}", proj), text or T("Claude needs you.")
+        elif "key" in msg:                        # from the chat watcher
+            title = T(msg["key"][0])
+            text = T(msg["key"][1], *msg.get("args", []))
+        self.say(title, text)
 
     # ----- speech bubble -----
     def say(self, title, text):

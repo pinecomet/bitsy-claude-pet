@@ -45,7 +45,7 @@ Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
 
 # 3. Copy files
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-foreach ($f in @("bitsy.pyw", "notify.py", "claude_hooks.py", "uninstall.ps1", "uninstall.bat", "README.md", "LICENSE")) {
+foreach ($f in @("bitsy.pyw", "translations.py", "notify.py", "claude_hooks.py", "uninstall.ps1", "uninstall.bat", "README.md", "LICENSE")) {
     $p = Join-Path $src $f
     if (Test-Path $p) { Copy-Item $p $InstallDir -Force }
 }

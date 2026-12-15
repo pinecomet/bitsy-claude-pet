@@ -51,6 +51,7 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 - **Do a trick**: any of the tricks above, plus *Catch snowflakes* and *Build a snowman* at Christmas time
 - **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, and *Regular chats too*
 - **Christmas**: *Automatic*, *Always on* or *Off*
+- **Language**: 11 languages (see below)
 - **Close all notifications**, **Go away**, **Quit**
 
 **Notifications**: click the ✕ or the bubble to close one; right-click the bubble to close them all.
@@ -84,11 +85,18 @@ At the top of `bitsy.pyw` you can easily change `S` (size), `G` (gravity) and th
 | File | Purpose |
 |---|---|
 | `bitsy.pyw` | Bitsy himself (Python + tkinter, no extra packages needed) |
+| `translations.py` | All texts in 11 languages |
 | `notify.py` | Claude Code hook that sends notifications to Bitsy |
 | `claude_hooks.py` | Adds the hooks to Claude Code or removes them |
 | `install.bat` / `install.ps1` | Install |
 | `uninstall.bat` / `uninstall.ps1` | Uninstall |
 
+## Language
+
+Choose the language via click Bitsy → **Language**: English, 中文 (Mandarin Chinese), हिन्दी (Hindi), Español, Français, العربية (Arabic), বাংলা (Bengali), Português, Русский (Russian), اردو (Urdu) and Nederlands (Dutch). English is the default. The setting is remembered. Arabic and Urdu menus are fully right-to-left; inside the speech bubbles the order of numbers and English names in a sentence can look slightly off, because tkinter cannot lay out right-to-left text.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Assisted by Claude (Anthropic).
