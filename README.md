@@ -15,8 +15,11 @@
 **Features**
 - Walks on top of the taskbar and across multiple monitors (hops up to higher screens, falls off lower ones)
 - Drag and throw him around; parachute when falling from high up
+- Spin him around a few times and he gets dizzy (rolling eyes, stars, wobbling)
+- Drag a selection box under him while he parachutes down and he lands on it
 - Click him for a command menu: *come to me*, *follow my mouse*, *stay on screen 1/2/3*, *visit screen …*, *stay here*, *sit*, *sleep*, *do a trick*
 - Seven animations: sweeping, waving, looking around, dancing, stretching, jumping jacks, sneezing
+- **Christmas edition** (automatic from 1 December to 6 January): Santa hat, catching snowflakes, and building a snowman with a hat and carrot nose. Every third snowman comes alive with golden magic for a few seconds, then melts
 - Claude Code `Notification` and `Stop` hooks show messages in a compact speech bubble (close with ✕)
 - Notification settings: only when Claude needs you, also when it's done, or all updates (also when a session starts a new task)
 - **Optional:** regular Claude chats too (needs `pip install uiautomation`; reads only button names in the Claude window, never chat text)
@@ -56,6 +59,8 @@ Verwijderen kan met **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 |---|---|
 | **Kort klikken** (of rechtermuisknop) | Het commandomenu opent |
 | **Slepen** | Je pakt hem op. Gooi hem gerust weg. Valt hij van hoog, dan gaat zijn parachute open |
+| **Rondjes draaien** | Draai hem een paar keer rond terwijl je hem vasthoudt: hij wordt duizelig |
+| **Selectievak** | Trek een selectievak onder hem terwijl hij aan zijn parachute hangt: hij landt erop. Laat je los, dan valt hij verder |
 | **Ctrl+Alt+P** | Hij gaat weg, of komt terug boven je muis |
 
 **Commando's in het menu**
@@ -66,7 +71,12 @@ Verwijderen kan met **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 - **Blijf hier staan**, **Ga zitten**, **Ga slapen**
 - **Doe een kunstje**: vegen, zwaaien, rondkijken, dansen, uitrekken, jumping jacks, niezen
 - **Meldingen**: *Alleen als Claude mij nodig heeft*, *Ook als Claude klaar is* of *Alle updates*, en *Ook gewone chats* (daarvoor moet `uiautomation` geïnstalleerd zijn: `pip install uiautomation`)
+- **Kerst**: *Automatisch* (1 december tot 6 januari), *Altijd aan* of *Uit*
 - **Alle meldingen sluiten**, **Ga weg**, **Sluiten**
+
+**Kersteditie**: in de kersttijd draagt Bitsy een kerstmuts, vangt hij sneeuwvlokken en bouwt hij sneeuwpoppen met een hoge hoed en een wortelneus. Elke derde sneeuwpop komt met gouden magie een paar seconden tot leven en smelt daarna. Je kunt beide ook kiezen bij *Doe een kunstje*.
+
+![Bitsy met kerstmuts en een sneeuwpop die tot leven komt](docs/bitsy-kerst.png)
 
 **Meldingen**: klik op het ✕ of op de ballon om er één te sluiten. Met de rechtermuisknop op de ballon sluit je ze allemaal.
 
