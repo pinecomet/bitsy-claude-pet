@@ -196,6 +196,16 @@ SNOW, SNOW_SHADE, COAL, CARROT, TWIG = "#F4F7FB", "#C9D6E3", "#222222", "#E8743B
 GOLD, GOLD_LIGHT, PUDDLE = "#F2C94C", "#FFF1B8", "#BFD7EA"
 
 
+CONFETTI = ["#F2C94C", "#6CC08B", "#5DADE2", "#E8743B", "#C39BD3", "#F4F7FB"]
+FIREWORK = [("#F2C94C", "#FFF1B8"), ("#E8743B", "#F8C9A9"), ("#5DADE2", "#D6EAF8"),
+            ("#6CC08B", "#D5F5E3"), ("#C39BD3", "#F4ECF7"), ("#E05A4F", "#F5B7B1")]
+
+
+def is_newyear_season():
+    t = time.localtime()
+    return (t.tm_mon == 12 and t.tm_mday == 31) or (t.tm_mon == 1 and t.tm_mday == 1)
+
+
 def is_xmas_season():
     t = time.localtime()
     return t.tm_mon == 12 or (t.tm_mon == 1 and t.tm_mday <= 6)
@@ -346,6 +356,132 @@ def act_watch_snowman(t, pet):
         return {"eye_dx": pet.dir, "hop": up, "arm_front": 3 if up else 2,
                 "legs": "walk1" if up else "stand"}
     return {"eye_dx": pet.dir, "crouch": 1, "blink": True}
+
+
+def act_celebrate(t, pet):
+    """A happy jump with confetti, e.g. when Claude has finished a task."""
+    if t > 110:
+        pet.confetti = []
+        return None
+    if t == 0:
+        pet.confetti = []
+        for _ in range(34):
+            pet.confetti.append([COLS / 2 + random.uniform(-2, 2), PAD + 1.0,
+                                 random.uniform(-0.35, 0.35), random.uniform(-0.9, -0.35),
+                                 random.choice(CONFETTI)])
+    for c in pet.confetti:
+        c[0] += c[2]
+        c[1] += c[3]
+        c[3] = min(c[3] + 0.025, 0.25)          # slowly drifting down
+        c[2] *= 0.985
+    pet.confetti = [c for c in pet.confetti if c[1] < PAD + BODY_ROWS]
+    up = (t // 9) % 2 == 0 and t < 60
+    return {"hop": 2 if up else 0, "arm_front": 3, "arm_back": 3 if up else 2,
+            "legs": "walk1" if up else "stand", "eye_dx": 0,
+            "confetti": [(c[0], c[1], c[4]) for c in pet.confetti]}
+
+
+def act_fireworks(t, pet):
+    """New Year: launches a few fireworks and watches them burst."""
+    if t == 0:
+        if pet.fireworks is not None:
+            return None
+        pet.fireworks = Fireworks(pet)
+        if pet.fireworks.win is None:
+            pet.fireworks = None
+            return None
+    fw = pet.fireworks
+    if fw is None or fw.done:
+        return None
+    launching = t % 45 < 8 and t < 135
+    cheer = any(r["burst"] and r["age"] < 20 for r in fw.rockets)
+    return {"eye_dx": 0, "eye_dy": -1, "arm_front": 3 if launching or cheer else 1,
+            "arm_back": 3 if cheer else 0, "hop": 1 if cheer and (t // 6) % 2 else 0}
+
+
+class Fireworks:
+    """Fireworks in their own transparent window above Bitsy."""
+    COLS_, ROWS_ = 44, 46
+
+    def __init__(self, pet):
+        self.pet = pet
+        self.t = 0
+        self.done = False
+        w, h = self.COLS_ * S, self.ROWS_ * S
+        m = pet.nearest_mon(pet.cx)
+        sx = int(max(m.l, min(pet.cx - w / 2, m.r - w)))
+        sy = int(pet.y + PAD * S - h)
+        if sy < m.t:
+            self.win = None
+            return
+        self.ox = (pet.cx - sx) / S                 # where Bitsy stands, in cells
+        self.win = tk.Toplevel(pet.root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.config(bg=KEY)
+        self.win.attributes("-transparentcolor", KEY)
+        self.c = tk.Canvas(self.win, width=w, height=h, bg=KEY, highlightthickness=0, bd=0)
+        self.c.pack()
+        self.win.geometry(f"{w}x{h}+{sx}+{sy}")
+        self.rockets = []
+
+    def launch(self):
+        col = random.choice(FIREWORK)
+        self.rockets.append({"x": self.ox + random.uniform(-6, 6), "y": float(self.ROWS_ - 1),
+                             "vy": -random.uniform(0.85, 1.05), "burst": False, "age": 0,
+                             "col": col, "parts": []})
+
+    def update(self):
+        if self.win is None or self.done:
+            return False
+        if self.t in (0, 45, 90):
+            self.launch()
+        self.t += 1
+        for r in self.rockets:
+            if not r["burst"]:
+                r["y"] += r["vy"]
+                r["vy"] += 0.012
+                if r["vy"] > -0.35 or r["y"] < 9:
+                    r["burst"] = True
+                    for k in range(26):
+                        a = k * 2 * math.pi / 26 + random.uniform(-0.1, 0.1)
+                        sp = random.uniform(0.35, 0.6)
+                        r["parts"].append([r["x"], r["y"], math.cos(a) * sp, math.sin(a) * sp])
+            else:
+                r["age"] += 1
+                for p in r["parts"]:
+                    p[0] += p[2]; p[1] += p[3]
+                    p[2] *= 0.96; p[3] = p[3] * 0.96 + 0.02
+        if self.t > 175:
+            self.destroy()
+            return False
+        self.draw()
+        if self.t % 20 == 0:
+            self.win.attributes("-topmost", True)
+        return True
+
+    def draw(self):
+        c = self.c
+        c.delete("all")
+        for r in self.rockets:
+            if not r["burst"]:
+                for k in range(3):                  # rocket with a little trail
+                    x, y = r["x"] * S, (r["y"] + k) * S
+                    col = r["col"][0] if k == 0 else "#B0A090"
+                    c.create_rectangle(x, y, x + S - 1, y + S - 1, fill=col, outline=col)
+            elif r["age"] < 45:
+                col = r["col"][1] if r["age"] < 8 else r["col"][0]
+                if r["age"] > 32 and r["age"] % 2:
+                    continue                        # twinkle before fading out
+                for p in r["parts"]:
+                    x, y = p[0] * S, p[1] * S
+                    c.create_rectangle(x, y, x + S - 1, y + S - 1, fill=col, outline=col)
+
+    def destroy(self):
+        self.done = True
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
 
 
 class Snowman:
@@ -508,17 +644,19 @@ class Snowman:
         return True
 
 
-ACTION_NAMES = {"sweep": "Sweep", "wave": "Wave", "look": "Look around",
+ACTION_NAMES = {"celebrate": "Celebrate", "sweep": "Sweep", "wave": "Wave", "look": "Look around",
                 "dance": "Dance", "stretch": "Stretch",
                 "jumpjacks": "Jumping jacks", "sneeze": "Sneeze"}
 
 XMAS_ACTIONS = {"catch_snow": "Catch snowflakes", "build_snowman": "Build a snowman"}
+NEWYEAR_ACTIONS = {"fireworks": "Fireworks"}
 
 ACTIONS = {"sweep": act_sweep, "wave": act_wave, "look": act_look,
            "dance": act_dance, "stretch": act_stretch,
            "jumpjacks": act_jumpjacks, "sneeze": act_sneeze,
            "catch_snow": act_catch_snow, "build_snowman": act_build_snowman,
-           "watch_snowman": act_watch_snowman}
+           "watch_snowman": act_watch_snowman,
+           "celebrate": act_celebrate, "fireworks": act_fireworks}
 
 
 # ---------- monitors ----------
@@ -657,6 +795,8 @@ class Pet:
         self.snowman = None
         self.snow_builds = 0
         self.flakes = []
+        self.confetti = []
+        self.fireworks = None
         self.messages = []
         self.cfg = load_config()
         self.chat_q = queue.Queue()
@@ -796,6 +936,11 @@ class Pet:
             for key, label in XMAS_ACTIONS.items():
                 am.add_command(label=T(label), command=lambda k=key: self.start_action(k),
                                state="disabled" if (key == "build_snowman" and self.snowman) else "normal")
+        if self.is_newyear():
+            am.add_separator()
+            for key, label in NEWYEAR_ACTIONS.items():
+                am.add_command(label=T(label), command=lambda k=key: self.start_action(k),
+                               state="disabled" if self.fireworks else "normal")
         m.add_cascade(label=T("Do a trick"), menu=am)
         m.add_separator()
         if self.bubble is not None or self.messages:
@@ -812,6 +957,9 @@ class Pet:
                            variable=self.v_chats,
                            state="normal" if chat_watch_available() else "disabled",
                            command=lambda: self.set_cfg(chats=self.v_chats.get()))
+        self.v_celebrate = tk.BooleanVar(value=self.cfg.get("celebrate", True))
+        nm.add_checkbutton(label=T("Celebrate when Claude is done"), variable=self.v_celebrate,
+                           command=lambda: self.set_cfg(celebrate=self.v_celebrate.get()))
         m.add_cascade(label=T("Notifications"), menu=nm)
         km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_xmas = tk.StringVar(value=self.cfg.get("xmas", "auto"))
@@ -820,6 +968,13 @@ class Pet:
             km.add_radiobutton(label=T(label), variable=self.v_xmas, value=key,
                                command=lambda kk=key: self.set_cfg(xmas=kk))
         m.add_cascade(label=T("Christmas"), menu=km)
+        ym = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        self.v_newyear = tk.StringVar(value=self.cfg.get("newyear", "auto"))
+        for key, label in (("auto", "Automatic (31 December and 1 January)"),
+                           ("on", "Always on"), ("off", "Off")):
+            ym.add_radiobutton(label=T(label), variable=self.v_newyear, value=key,
+                               command=lambda kk=key: self.set_cfg(newyear=kk))
+        m.add_cascade(label=T("New Year"), menu=ym)
         lm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_lang = tk.StringVar(value=self.cfg.get("lang", "en"))
         for code, name in LANGUAGES:
@@ -1017,6 +1172,10 @@ class Pet:
             title = T(msg["key"][0])
             text = T(msg["key"][1], *msg.get("args", []))
         self.say(title, text)
+        if kind == "done" and self.cfg.get("celebrate", True) and not self.dragging \
+                and not self.airborne() and not (self.state == "action" and self.action in
+                                                 ("build_snowman", "watch_snowman", "fireworks")):
+            self.start_action("celebrate")
 
     # ----- speech bubble -----
     def say(self, title, text):
@@ -1129,6 +1288,10 @@ class Pet:
             c.create_text((BX + col) * S, (PAD + row) * S, text=txt, fill=BODY,
                           font=("Segoe UI Symbol", 12, "bold"))
 
+        for fx, fy, col in pose.get("confetti", []):   # confetti
+            x0, y0 = fx * S, fy * S
+            c.create_rectangle(x0, y0, x0 + S - 2, y0 + S - 3, fill=col, outline=col)
+
         for fx, fy in pose.get("flakes", []):     # snowflakes
             x0, y0 = fx * S, fy * S
             c.create_rectangle(x0, y0, x0 + S - 2, y0 + S - 2, fill="#F4F7FB", outline="#DDE6EF")
@@ -1147,6 +1310,10 @@ class Pet:
                 c.create_text((BX + 11) * S + n * S, (PAD - n) * S,
                               text="z", fill=BODY, font=("Consolas", 9 + n * 3, "bold"))
 
+    def is_newyear(self):
+        mode = self.cfg.get("newyear", "auto")
+        return mode == "on" or (mode == "auto" and is_newyear_season())
+
     def is_xmas(self):
         mode = self.cfg.get("xmas", "auto")
         return mode == "on" or (mode == "auto" and is_xmas_season())
@@ -1159,6 +1326,9 @@ class Pet:
                 pool += list(XMAS_ACTIONS) * 2               # more often at Christmas time
                 if self.snowman is not None:
                     pool.remove("build_snowman"); pool.remove("build_snowman")
+            if self.is_newyear() and self.fireworks is None:
+                pool += list(NEWYEAR_ACTIONS) * 3           # New Year: lots of fireworks
+            pool.remove("celebrate")                        # only when Claude is done or on request
             name = random.choice(pool)
         self.action = name
         self.act_t = 0
@@ -1325,6 +1495,10 @@ class Pet:
             pose.update(extra)
             self.draw(pose)
 
+        # update the fireworks
+        if self.fireworks is not None and not self.fireworks.update():
+            self.fireworks = None
+
         # update the snowman
         if self.snowman is not None:
             if self.snowman.phase == "build" and not (
@@ -1352,6 +1526,9 @@ class Pet:
                 if self.snowman is not None:
                     self.snowman.destroy()
                     self.snowman = None
+                if self.fireworks is not None:
+                    self.fireworks.destroy()
+                    self.fireworks = None
                 if self.bubble is not None:
                     self.bubble.destroy()
                     self.bubble = None

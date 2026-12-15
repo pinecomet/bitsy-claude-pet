@@ -28,10 +28,12 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 
 - Walks on top of the taskbar and across multiple monitors (hops up to higher screens, falls off lower ones)
 - Seven tricks: sweeping, waving, looking around, dancing, stretching, jumping jacks, sneezing
-- Shows Claude Code notifications in a compact speech bubble
+- Shows Claude Code notifications in a compact speech bubble, and does a little happy jump with confetti when Claude has finished a task
 - **Christmas edition** (automatic from 1 December to 6 January): a Santa hat, catching snowflakes, and building a snowman with a top hat and a carrot nose. Every third snowman comes alive with golden magic for a few seconds, then melts
 
 ![Bitsy in his Santa hat next to a snowman coming alive](docs/bitsy-christmas.png)
+
+- **New Year** (automatic on 31 December and 1 January): Bitsy launches fireworks that burst above him
 
 ## Controls
 
@@ -48,9 +50,9 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 - **Come to me** / **Follow my mouse** / **Jump**
 - **Screens**: *Walk across all screens*, *Stay on screen 1/2/3*, *Visit screen …*
 - **Stay here**, **Sit down**, **Go to sleep**
-- **Do a trick**: any of the tricks above, plus *Catch snowflakes* and *Build a snowman* at Christmas time
-- **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, and *Regular chats too*
-- **Christmas**: *Automatic*, *Always on* or *Off*
+- **Do a trick**: any of the tricks above, *Celebrate*, plus *Catch snowflakes* and *Build a snowman* at Christmas time and *Fireworks* at New Year
+- **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, *Regular chats too*, and *Celebrate when Claude is done*
+- **Christmas** and **New Year**: *Automatic*, *Always on* or *Off*
 - **Language**: 11 languages (see below)
 - **Close all notifications**, **Go away**, **Quit**
 
