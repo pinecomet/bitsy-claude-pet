@@ -758,6 +758,13 @@ def summarize_events(events, since):
     return order, [p for p, k in last.items() if k == "need"]
 
 
+def claude_hwnd():
+    """The Claude desktop window (its title follows the open chat: '<chat> - Claude')."""
+    if snip is not None:
+        return snip.claude_window()
+    return user32.FindWindowW("Chrome_WidgetWin_1", "Claude")
+
+
 # ---------- following regular chats (optional) ----------
 def chat_watch_available():
     try:
@@ -797,10 +804,11 @@ def chat_watcher(pet):
                     time.sleep(2)
                     continue
             try:
-                w = auto.WindowControl(searchDepth=1, ClassName="Chrome_WidgetWin_1", Name="Claude")
-                if not w.Exists(0, 0) or user32.IsIconic(w.NativeWindowHandle):
+                hwnd = claude_hwnd()            # its title is '<chat> - Claude', so not a fixed name
+                if not hwnd or user32.IsIconic(hwnd):
                     time.sleep(3)
                     continue
+                w = auto.ControlFromHandle(hwnd)
                 names = claude_button_names(auto, w)
                 if usage_due:
                     last_usage = time.time()

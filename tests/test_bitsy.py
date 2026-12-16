@@ -32,6 +32,9 @@ class FakeAuto(types.ModuleType):
             def Exists(s, *a): return True
         return W()
 
+    def ControlFromHandle(self, h):
+        return self.WindowControl()
+
     def WalkControl(self, w, maxDepth=0):
         names = FakeAuto.script[min(self.i, len(FakeAuto.script) - 1)]
         self.i += 1
@@ -81,6 +84,7 @@ tk.Toplevel.__init__ = _hidden_top
 # ================= BITSY =================
 bm = load(BITSY, "bitsy_t")
 bm.load_config = lambda: {"level": "done", "chats": True}
+bm.claude_hwnd = lambda: 1                     # pretend the Claude window is open
 bm.save_config = lambda **kw: None
 mouse = {"down": False, "pos": (0, 0)}
 real_key_down = bm.key_down
@@ -437,6 +441,10 @@ def bitsy_tests(self):
     check("Question box: Enter and Esc are bound", {"<Key-Return>", "<Key-Escape>"} <= keys, str(keys))
     check("Question box: gives the text, or None for picture only", boxed == ["hello", None], str(boxed))
     (snip.paste_into_claude, snip.claude_in_front, snip.set_clipboard_text, snip.press, snip.set_clipboard) = real2
+
+    check("Claude window: title follows the chat", snip.is_claude_title("Pixhawk drone motor control \u2013 Claude")
+          and snip.is_claude_title("Claude") and not snip.is_claude_title("ClaudePulse - File Explorer")
+          and not snip.is_claude_title("Claude docs - Google Chrome"))
 
     # ----- v1.5: usage limit warning -----
     said.clear()

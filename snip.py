@@ -249,12 +249,89 @@ class AskBox:
         self.done(text)
 
 
+def is_claude_title(title):
+    """The Claude app's window is called 'Claude' or '<chat title> - Claude'."""
+    t = (title or "").strip()
+    return t == "Claude" or any(t.endswith(sep + "Claude") for sep in (" - ", " – ", " — "))
+
+
+def _exe_name(pid):
+    h = kernel32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(520)
+        n = wintypes.DWORD(520)
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return os.path.basename(buf.value).lower()
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
 def claude_window():
-    return user32.FindWindowW("Chrome_WidgetWin_1", "Claude")
+    """Handle of the Claude desktop app's main window, or 0. Its title changes with the open
+    chat, so we look for a Chrome_WidgetWin_1 window titled '... - Claude' owned by claude.exe."""
+    found = []
+
+    def cb(h, _):
+        if not user32.IsWindowVisible(h):
+            return True
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(h, cls, 64)
+        if cls.value != "Chrome_WidgetWin_1":
+            return True
+        title = ctypes.create_unicode_buffer(512)
+        user32.GetWindowTextW(h, title, 512)
+        if is_claude_title(title.value):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if _exe_name(pid.value) == "claude.exe":
+                found.append(h)
+        return True
+    user32.EnumWindows(_EnumProc(cb), 0)
+    return found[0] if found else 0
+
+
+def focus_composer(hwnd):
+    """Puts the cursor in Claude's message box ('Write your prompt to Claude'), so the paste
+    lands there and not somewhere else in the window. Needs the optional uiautomation package;
+    without it we rely on the box already having focus. Returns True if it was focused."""
+    try:
+        import uiautomation as auto
+    except Exception:
+        return False
+    try:
+        with auto.UIAutomationInitializerInThread():
+            w = auto.ControlFromHandle(hwnd)
+            ui = auto.uiautomation._AutomationClient.instance().IUIAutomation
+            found = w.Element.FindAll(4, ui.CreatePropertyCondition(30003, 50004))   # edit controls
+            best = None
+            for i in range(found.Length):
+                el = found.GetElement(i)
+                r = el.CurrentBoundingRectangle
+                if "ProseMirror" in (el.CurrentClassName or "") and r.right > r.left:
+                    if best is None or r.bottom > best[1]:
+                        best = (el, r.bottom)            # the lowest one is the message box
+            if best is None:
+                return False
+            best[0].SetFocus()
+            return True
+    except Exception:
+        return False
 
 
 def paste_into_claude():
-    """Brings the Claude desktop app forward and presses Ctrl+V. False if Claude isn't open."""
+    """Brings the Claude desktop app forward, puts the cursor in its message box and presses
+    Ctrl+V. False if Claude isn't open or would not come to the front."""
     hwnd = claude_window()
     if not hwnd:
         return False
@@ -266,8 +343,9 @@ def paste_into_claude():
     time.sleep(0.25)
     if user32.GetForegroundWindow() != hwnd:
         return False
-    for vk, up in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)):   # Ctrl down, V, V up, Ctrl up
-        user32.keybd_event(vk, 0, up, 0)
+    focus_composer(hwnd)
+    time.sleep(0.1)
+    press(0x11, 0x56)                         # Ctrl+V
     return True
 
 
