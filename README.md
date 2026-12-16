@@ -4,7 +4,7 @@
 
 **A tiny pixel desktop pet for [Claude Code](https://claude.com/claude-code) on Windows.** Bitsy walks along the top of your taskbar across all your monitors, does little tricks, parachutes down when you drop him, and tells you in a small speech bubble when Claude Code needs you or has finished, instead of Windows toast notifications.
 
-![Bitsy parachutes onto the taskbar, tells you Claude is done, celebrates, and asks when Claude needs you](docs/bitsy-demo.gif)
+![Bitsy parachutes onto the taskbar; a failing test is snipped and sent to Claude with a question; Bitsy reports that all tests pass and celebrates](docs/bitsy-demo.gif)
 
 > Unofficial fan project. Not made by or affiliated with Anthropic.
 
@@ -41,8 +41,6 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 - **While you were away**: come back after 10 minutes or more (or start Bitsy in the morning) and one bubble tells you which tasks Claude finished and what is waiting for you
 
 ## Snip to Claude
-
-![Snip a log error, type a question, and Bitsy sends both to Claude](docs/snip-demo.gif)
 
 Press **Ctrl+Alt+S** (or choose *Snip to Claude* in Bitsy's menu). The screen dims and you drag a box:
 
