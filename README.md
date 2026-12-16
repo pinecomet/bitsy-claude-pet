@@ -4,7 +4,7 @@
 
 **A tiny pixel desktop pet for [Claude Code](https://claude.com/claude-code) on Windows.** Bitsy walks along the top of your taskbar across all your monitors, does little tricks, parachutes down when you drop him, and tells you in a small speech bubble when Claude Code needs you or has finished, instead of Windows toast notifications.
 
-![Bitsy walking, sweeping, waving, dancing, stretching, jumping and sleeping](docs/bitsy.png)
+![Bitsy parachutes onto the taskbar, tells you Claude is done, celebrates, and asks when Claude needs you](docs/bitsy-demo.gif)
 
 > Unofficial fan project. Not made by or affiliated with Anthropic.
 
@@ -42,6 +42,8 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 
 ## Snip to Claude
 
+![Snip a log error, type a question, and Bitsy sends both to Claude](docs/snip-demo.gif)
+
 Press **Ctrl+Alt+S** (or choose *Snip to Claude* in Bitsy's menu). The screen dims and you drag a box:
 
 | Action | What happens |
@@ -54,6 +56,8 @@ Press **Ctrl+Alt+S** (or choose *Snip to Claude* in Bitsy's menu). The screen di
 A small box then asks for your question: press **Enter** and Bitsy pastes the picture and your question into the Claude desktop app and sends it. Press **Esc** to paste just the picture. Using Claude Code in a terminal instead? Press **Alt+V** there to paste the image. A copy is kept in `Pictures\Bitsy snips` (you can turn that off).
 
 Settings are under **Snip settings** in the menu: *Paste straight into the Claude app*, *Keep a copy in Pictures\Bitsy snips*, *Ask a question after snipping*, *Send it right away*, *Open snips folder*. Bitsy hides himself while you snip, so he is never in the picture.
+
+![Bitsy walking, sweeping, waving, dancing, stretching, jumping and sleeping](docs/bitsy.png)
 
 ## Controls
 

@@ -416,7 +416,7 @@ class Overlay:
             l = t = r = b = 0
             self.c.itemconfigure(self.sel_item, state="hidden")
         else:
-            l, t, r, b = rect
+            l, t, r, b = (int(round(v)) for v in rect)
             if r > l and b > t:
                 self.sel_img.configure(width=r - l, height=b - t)
                 self.sel_img.tk.call(self.sel_img, "copy", self.img, "-from", l, t, r, b, "-to", 0, 0)
