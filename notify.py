@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sys
+import time
 
 kind = sys.argv[1] if len(sys.argv) > 1 else "notification"
 try:
@@ -38,6 +39,20 @@ else:
 text = " ".join(str(text).split())
 if len(text) > 140:
     text = text[:137] + "..."
+
+# Small log so Bitsy can tell you what happened while you were away (or while he was off).
+# Only the time, the kind of event and the project folder name; never your prompts or Claude's text.
+LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.jsonl")
+try:
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": round(time.time()), "kind": level, "project": project}) + "\n")
+    if os.path.getsize(LOG) > 40000:              # keep it small: the last 200 events
+        with open(LOG, encoding="utf-8") as f:
+            lines = f.readlines()[-200:]
+        with open(LOG, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+except OSError:
+    pass
 
 try:
     with socket.create_connection(("127.0.0.1", 47999), timeout=1) as s:

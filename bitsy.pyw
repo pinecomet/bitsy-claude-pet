@@ -704,6 +704,60 @@ def key_down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
+# ---------- usage limit and "while you were away" ----------
+EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.jsonl")  # written by notify.py
+AWAY_AFTER = 10 * 60      # seconds without mouse or keyboard = you are away
+
+
+def parse_usage(text):
+    """'Usage: 83% of 5-hour limit, Resets at 5:40 PM' -> (83, '5:40 PM'); None if no percentage."""
+    import re
+    m = re.search(r"(\d{1,3})\s*%", text or "")
+    if not m:
+        return None
+    r = re.search(r"[Rr]esets?\s+(?:at\s+|in\s+)?(.+?)\s*$", text)
+    return int(m.group(1)), (r.group(1) if r else "")
+
+
+def idle_seconds():
+    """Seconds since the last mouse or keyboard input."""
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+    li = LASTINPUTINFO()
+    li.cbSize = ctypes.sizeof(li)
+    if not user32.GetLastInputInfo(ctypes.byref(li)):
+        return 0.0
+    return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+def read_events(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def summarize_events(events, since):
+    """-> ([(project, tasks done), ...] most first, [projects still waiting for you])"""
+    done, last = {}, {}
+    for e in events:
+        if e.get("t", 0) < since:
+            continue
+        p = e.get("project") or "Claude"
+        if e.get("kind") == "done":
+            done[p] = done.get(p, 0) + 1
+        last[p] = e.get("kind")
+    order = sorted(done.items(), key=lambda kv: -kv[1])
+    return order, [p for p, k in last.items() if k == "need"]
+
+
 # ---------- following regular chats (optional) ----------
 def chat_watch_available():
     try:
@@ -733,17 +787,29 @@ def chat_watcher(pet):
     import uiautomation as auto
     with auto.UIAutomationInitializerInThread():
         busy_since = None
+        last_usage = 0.0
         while True:
-            if not pet.cfg.get("chats", False):
+            chats = pet.cfg.get("chats", False)
+            usage_due = pet.cfg.get("usage_warn", True) and time.time() - last_usage > 30
+            if not chats:
                 busy_since = None
-                time.sleep(2)
-                continue
+                if not usage_due:
+                    time.sleep(2)
+                    continue
             try:
                 w = auto.WindowControl(searchDepth=1, ClassName="Chrome_WidgetWin_1", Name="Claude")
                 if not w.Exists(0, 0) or user32.IsIconic(w.NativeWindowHandle):
                     time.sleep(3)
                     continue
                 names = claude_button_names(auto, w)
+                if usage_due:
+                    last_usage = time.time()
+                    usage = next((n for n in names if n.startswith("Usage:")), None)
+                    if usage:
+                        pet.chat_q.put({"kind": "_usage", "text": usage})
+                if not chats:
+                    time.sleep(2.0)
+                    continue
                 # regular chat: button 'Stop response'; Code session: button 'Stop'
                 busy = "Stop response" in names
                 composer = any(n.startswith("Model: ") for n in names)
@@ -815,6 +881,11 @@ class Pet:
         self.fireworks = None
         self.messages = []
         self.cfg = load_config()
+        self.usage_warned = set()
+        self.away, self.away_since = False, 0.0
+        seen = self.cfg.get("last_seen", 0)
+        if seen and time.time() - seen > AWAY_AFTER:   # Bitsy was off: tell what happened meanwhile
+            self.root.after(6000, lambda: self.away_summary(seen))
         self.chat_q = queue.Queue()
         threading.Thread(target=chat_watcher, args=(self,), daemon=True).start()
         self.bubble = None
@@ -980,6 +1051,16 @@ class Pet:
         self.v_celebrate = tk.BooleanVar(value=self.cfg.get("celebrate", True))
         nm.add_checkbutton(label=T("Celebrate when Claude is done"), variable=self.v_celebrate,
                            command=lambda: self.set_cfg(celebrate=self.v_celebrate.get()))
+        nm.add_separator()
+        self.v_usage_warn = tk.BooleanVar(value=self.cfg.get("usage_warn", True))
+        nm.add_checkbutton(label=T("Warn me near my usage limit") +
+                           ("" if chat_watch_available() else T("  - not available")),
+                           variable=self.v_usage_warn,
+                           state="normal" if chat_watch_available() else "disabled",
+                           command=lambda: self.set_cfg(usage_warn=self.v_usage_warn.get()))
+        self.v_away = tk.BooleanVar(value=self.cfg.get("away_summary", True))
+        nm.add_checkbutton(label=T("Summary when I come back"), variable=self.v_away,
+                           command=lambda: self.set_cfg(away_summary=self.v_away.get()))
         m.add_cascade(label=T("Notifications"), menu=nm)
         if snip is not None:
             pm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
@@ -989,6 +1070,13 @@ class Pet:
             self.v_snip_save = tk.BooleanVar(value=self.cfg.get("snip_save", True))
             pm.add_checkbutton(label=T("Keep a copy in Pictures\\Bitsy snips"), variable=self.v_snip_save,
                                command=lambda: self.set_cfg(snip_save=self.v_snip_save.get()))
+            self.v_snip_ask = tk.BooleanVar(value=self.cfg.get("snip_ask", True))
+            pm.add_checkbutton(label=T("Ask a question after snipping"), variable=self.v_snip_ask,
+                               command=lambda: self.set_cfg(snip_ask=self.v_snip_ask.get()))
+            self.v_snip_send = tk.BooleanVar(value=self.cfg.get("snip_send", True))
+            pm.add_checkbutton(label=T("Send it right away"), variable=self.v_snip_send,
+                               command=lambda: self.set_cfg(snip_send=self.v_snip_send.get()))
+            pm.add_separator()
             pm.add_command(label=T("Open snips folder"), command=self.open_snips)
             m.add_cascade(label=T("Snip settings"), menu=pm)
         km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
@@ -1177,9 +1265,64 @@ class Pet:
         # notifications from the chat watcher
         while True:
             try:
-                self.notify(self.chat_q.get_nowait())
+                msg = self.chat_q.get_nowait()
             except queue.Empty:
                 break
+            if msg.get("kind") == "_usage":
+                self.check_usage(msg["text"])
+            else:
+                self.notify(msg)
+
+    # ----- usage limit warning -----
+    def check_usage(self, text):
+        """Warns once at 80% and once at 95% of the usage limit, per reset period."""
+        if not self.cfg.get("usage_warn", True):
+            return
+        found = parse_usage(text)
+        if not found:
+            return
+        pct, resets = found
+        for th in (95, 80):
+            if pct >= th:
+                key = (resets, th)
+                if key in self.usage_warned:
+                    return
+                self.usage_warned.update({(resets, 80), (resets, th)})
+                body = (self.T("You've used {0}% of your limit. It resets at {1}.", pct, resets) if resets
+                        else self.T("You've used {0}% of your limit.", pct))
+                if self.hidden:
+                    self.come_back()
+                self.say(self.T("Usage limit"), body)
+                return
+
+    # ----- while you were away -----
+    def watch_away(self):
+        """Called about once a second: notices when you leave and come back."""
+        idle = idle_seconds()
+        now = time.time()
+        if not self.away and idle >= AWAY_AFTER:
+            self.away, self.away_since = True, now - idle
+        elif self.away and idle < 3:
+            self.away = False
+            self.away_summary(self.away_since)
+        if not self.away and now - self.cfg.get("last_seen", 0) > 60:
+            self.set_cfg(last_seen=round(now))
+
+    def away_summary(self, since):
+        if not self.cfg.get("away_summary", True):
+            return
+        done, waiting = summarize_events(read_events(EVENTS), since)
+        if not done and not waiting:
+            return
+        parts = []
+        if done:
+            parts.append(self.T("Claude finished {0} task(s): {1}.", sum(n for _, n in done),
+                                ", ".join(p if n == 1 else "%s ×%d" % (p, n) for p, n in done)))
+        if waiting:
+            parts.append(self.T("Waiting for you: {0}.", ", ".join(waiting)))
+        if self.hidden:
+            self.come_back()
+        self.say(self.T("While you were away"), " ".join(parts))
 
     def notify(self, msg):
         """Shows a notification if it matches the chosen setting."""
@@ -1192,6 +1335,8 @@ class Pet:
             return
         if (self.hidden or self.leaving) and kind != "need":
             return                                # sent away: only come back when Claude needs you
+        if self.away and kind == "done" and msg.get("source") == "code" and self.cfg.get("away_summary", True):
+            return                                # you are away: it goes into the summary instead
         self.come_back()
         title, text = msg.get("title", ""), msg.get("text", "")
         T = self.T
@@ -1327,15 +1472,41 @@ class Pet:
             self.say(self.T("Snip"), self.T("Could not take the snip."))
             return
         if self.cfg.get("snip_paste", True) and snip.claude_window():
-            self.root.after(120, self._snip_paste)
+            if self.cfg.get("snip_ask", True):
+                l, t, r, b = rect
+                snip.AskBox(self.root, (l + r) / 2, b + 12, self.T("Your question for Claude"),
+                            self.T("Enter = send  ·  Esc = picture only"),
+                            lambda text: self.root.after(60, lambda: self._snip_paste(part, png, text)))
+            else:
+                self.root.after(120, lambda: self._snip_paste(part, png, None))
         else:
             self.say(self.T("Snip"), self.T("Copied. Press Ctrl+V in Claude (in a terminal: Alt+V)."))
 
-    def _snip_paste(self):
-        if snip.paste_into_claude():
-            self.say(self.T("Snip"), self.T("Pasted into Claude. Type your question and send it."))
-        else:
+    def _snip_paste(self, part, png, question=None):
+        """Pastes the picture into Claude, then (optionally) the question, and sends it."""
+        if not snip.paste_into_claude():
             self.say(self.T("Snip"), self.T("Copied. Press Ctrl+V in Claude (in a terminal: Alt+V)."))
+            return
+        if not question:
+            self.say(self.T("Snip"), self.T("Pasted into Claude. Type your question and send it."))
+            return
+
+        def type_question():                      # after the picture is attached
+            if not snip.claude_in_front() or not snip.set_clipboard_text(question):
+                self.say(self.T("Snip"), self.T("Pasted into Claude. Type your question and send it."))
+                return
+            snip.press(0x11, 0x56)                # Ctrl+V
+            send = self.cfg.get("snip_send", True)
+            self.root.after(250, lambda: finish(send))
+
+        def finish(send):
+            if send and snip.claude_in_front():
+                snip.press(0x0D)                  # Enter
+                self.say(self.T("Snip"), self.T("Sent to Claude."))
+            else:
+                self.say(self.T("Snip"), self.T("Pasted into Claude. Type your question and send it."))
+            self.root.after(400, lambda: snip.set_clipboard(part, png))   # picture back on the clipboard
+        self.root.after(800, type_question)
 
     def open_snips(self):
         folder = os.path.join(os.path.expanduser("~"), "Pictures", "Bitsy snips")
@@ -1447,6 +1618,8 @@ class Pet:
         self.check_signals()
         if self.tick % 150 == 0:
             self.mons = monitors()
+        if self.tick % 30 == 0:
+            self.watch_away()
 
         if self.hidden:
             self.root.after(50, self.loop)

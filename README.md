@@ -36,7 +36,9 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 ![Bitsy in his Santa hat next to a snowman coming alive](docs/bitsy-christmas.png)
 
 - **New Year** (automatic on 31 December and 1 January): Bitsy launches fireworks that burst above him
-- **Snip to Claude** (Ctrl+Alt+S): drag a box around anything on any monitor and the picture goes straight into the Claude app, ready for your question. No saving, no dragging files
+- **Snip to Claude** (Ctrl+Alt+S): drag a box around anything on any monitor, type your question, and the picture and question go straight to the Claude app. No saving, no dragging files
+- **Usage warning**: Bitsy tells you when you have used 80% and 95% of your Claude usage limit, and when it resets
+- **While you were away**: come back after 10 minutes or more (or start Bitsy in the morning) and one bubble tells you which tasks Claude finished and what is waiting for you
 
 ## Snip to Claude
 
@@ -49,9 +51,9 @@ Press **Ctrl+Alt+S** (or choose *Snip to Claude* in Bitsy's menu). The screen di
 | **Enter** | Snips the monitor under your mouse |
 | **Esc** or right-click | Cancels |
 
-The picture is put on the clipboard and, if the Claude desktop app is open, pasted into it right away: type your question and send. Using Claude Code in a terminal instead? Press **Alt+V** there to paste the image. A copy is kept in `Pictures\Bitsy snips` (you can turn that off).
+A small box then asks for your question: press **Enter** and Bitsy pastes the picture and your question into the Claude desktop app and sends it. Press **Esc** to paste just the picture. Using Claude Code in a terminal instead? Press **Alt+V** there to paste the image. A copy is kept in `Pictures\Bitsy snips` (you can turn that off).
 
-Settings are under **Snip settings** in the menu: *Paste straight into the Claude app*, *Keep a copy in Pictures\Bitsy snips*, *Open snips folder*. Bitsy hides himself while you snip, so he is never in the picture.
+Settings are under **Snip settings** in the menu: *Paste straight into the Claude app*, *Keep a copy in Pictures\Bitsy snips*, *Ask a question after snipping*, *Send it right away*, *Open snips folder*. Bitsy hides himself while you snip, so he is never in the picture.
 
 ## Controls
 
@@ -71,8 +73,8 @@ Settings are under **Snip settings** in the menu: *Paste straight into the Claud
 - **Screens**: *Walk across all screens*, *Stay on screen 1/2/3*, *Visit screen …*
 - **Stay here**, **Sit down**, **Go to sleep**
 - **Do a trick**: any of the tricks above, *Celebrate*, plus *Catch snowflakes* and *Build a snowman* at Christmas time and *Fireworks* at New Year
-- **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, *Regular chats too*, and *Celebrate when Claude is done*
-- **Snip settings**: *Paste straight into the Claude app*, *Keep a copy*, *Open snips folder*
+- **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, *Regular chats too*, *Celebrate when Claude is done*, *Warn me near my usage limit* and *Summary when I come back*
+- **Snip settings**: *Paste straight into the Claude app*, *Keep a copy*, *Ask a question after snipping*, *Send it right away*, *Open snips folder*
 - **Christmas** and **New Year**: *Automatic*, *Always on* or *Off*
 - **Language**: 11 languages (see below)
 - **Close all notifications**, **Go away**, **Quit**
@@ -95,7 +97,9 @@ with socket.create_connection(("127.0.0.1", 47999)) as s:
     s.sendall(json.dumps({"title": "Hello", "text": "I'm Bitsy!"}).encode())
 ```
 
-**Regular chats (optional):** install the `uiautomation` package (`pip install uiautomation`) and turn on *Notifications → Regular chats too*. Bitsy then also tells you when a regular Claude chat has finished answering. He only reads button names in the Claude desktop window (such as *Stop response*), never what you type or what Claude answers. This may break when the Claude app changes.
+**Regular chats (optional):** install the `uiautomation` package (`pip install uiautomation`) and turn on *Notifications → Regular chats too*. Bitsy then also tells you when a regular Claude chat has finished answering. He only reads button names in the Claude desktop window (such as *Stop response*), never what you type or what Claude answers. This may break when the Claude app changes. The same package lets Bitsy read the usage line in the Claude window for the *usage warning*.
+
+**While you were away:** the Claude Code hook keeps a small log next to Bitsy (`events.jsonl`, at most a few hundred lines) with only the time, the kind of event and the project folder name, never your prompts or Claude's answers. Bitsy uses it for the summary when you come back.
 
 To turn off the Claude desktop app's own banner notifications, go to **Settings → Notifications** in the app.
 

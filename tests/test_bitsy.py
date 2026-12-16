@@ -406,6 +406,90 @@ def bitsy_tests(self):
     pet._snip_done(shot, None)
     check("Snip: Esc cancels quietly", not said)
     snip.set_clipboard, snip.save_png = real
+
+    # ----- v1.5: question after snipping (no real keys or clipboard) -----
+    calls = []
+    real2 = (snip.paste_into_claude, snip.claude_in_front, snip.set_clipboard_text, snip.press, snip.set_clipboard)
+    snip.paste_into_claude = lambda: calls.append("img") or True
+    snip.claude_in_front = lambda: True
+    snip.set_clipboard_text = lambda t, owner=None: calls.append("text:" + t) or True
+    snip.press = lambda *k: calls.append(k)
+    snip.set_clipboard = lambda s, p=None, owner=None: calls.append("img-back") or True
+    said.clear()
+    pet.cfg["snip_send"] = True
+    pet._snip_paste(part, png, "What is wrong here?")
+    t_end = time.time() + 3
+    while time.time() < t_end and "img-back" not in calls:
+        pet.root.update(); time.sleep(0.02)
+    check("Snip + question: picture, then question, then Enter",
+          calls == ["img", "text:What is wrong here?", (0x11, 0x56), (0x0D,), "img-back"], str(calls))
+    check("Snip + question: Bitsy says it was sent", said and said[-1][1] == "Sent to Claude.", str(said[-1:]))
+    calls.clear(); said.clear()
+    pet._snip_paste(part, png, None)
+    check("Snip without question: only the picture", calls == ["img"] and "Type your question" in said[-1][1])
+    boxed = []
+    box = snip.AskBox(pet.root, 400, 300, "Q", "hint", boxed.append)
+    keys = set(box.e.bind())
+    box.e.insert(0, "  hello  ")
+    box.finish(box.e.get().strip())
+    box = snip.AskBox(pet.root, 400, 300, "Q", "hint", boxed.append)
+    box.finish(None)
+    check("Question box: Enter and Esc are bound", {"<Key-Return>", "<Key-Escape>"} <= keys, str(keys))
+    check("Question box: gives the text, or None for picture only", boxed == ["hello", None], str(boxed))
+    (snip.paste_into_claude, snip.claude_in_front, snip.set_clipboard_text, snip.press, snip.set_clipboard) = real2
+
+    # ----- v1.5: usage limit warning -----
+    said.clear()
+    pet.hidden = False
+    pet.usage_warned = set()
+    pet.cfg["usage_warn"] = True
+    pet.check_usage("Usage: 27% of 5-hour limit, Resets at 5:40 PM")
+    n0 = len(said)
+    pet.check_usage("Usage: 83% of 5-hour limit, Resets at 5:40 PM")
+    pet.check_usage("Usage: 85% of 5-hour limit, Resets at 5:40 PM")
+    pet.check_usage("Usage: 96% of 5-hour limit, Resets at 5:40 PM")
+    pet.check_usage("Usage: 97% of 5-hour limit, Resets at 5:40 PM")
+    pet.check_usage("Usage: 81% of 5-hour limit, Resets at 10:40 PM")     # next period
+    check("Usage: no warning below 80%", n0 == 0)
+    check("Usage: warns once at 80%, once at 95%, again next period",
+          [x[1] for x in said] == ["You've used 83% of your limit. It resets at 5:40 PM.",
+                                   "You've used 96% of your limit. It resets at 5:40 PM.",
+                                   "You've used 81% of your limit. It resets at 10:40 PM."], str(said))
+
+    # ----- v1.5: while you were away -----
+    import tempfile as _tf
+    log = os.path.join(_tf.mkdtemp(), "events.jsonl")
+    now = time.time()
+    with open(log, "w", encoding="utf-8") as f:
+        for t, k, p in ((now - 9000, "done", "old"), (now - 3000, "done", "bitsy"), (now - 2500, "done", "bitsy"),
+                        (now - 2000, "done", "pulse"), (now - 1000, "need", "lipo")):
+            f.write(json.dumps({"t": t, "kind": k, "project": p}) + "\n")
+    bm.EVENTS = log
+    said.clear()
+    pet.cfg["away_summary"] = True
+    pet.away_summary(now - 4000)
+    check("Away: summary of what Claude did", said and said[-1] == ("While you were away",
+          "Claude finished 3 task(s): bitsy ×2, pulse. Waiting for you: lipo."), str(said[-1:]))
+    said.clear()
+    pet.away_summary(now - 10)
+    check("Away: nothing new = no bubble", not said)
+    said.clear()
+    pet.away = True
+    pet.notify({"kind": "done", "source": "code", "project": "x", "text": ""})
+    check("Away: 'done' waits for the summary", not said)
+    pet.notify({"kind": "need", "source": "code", "project": "x", "text": ""})
+    check("Away: 'needs you' still shows right away", len(said) == 1)
+    pet.away = False
+    # notify.py writes the log without prompts or Claude's text
+    nlog = os.path.join(_tf.mkdtemp(), "notify.py")
+    import shutil
+    shutil.copy(os.path.join(ROOT, "notify.py"), nlog)
+    subprocess.run([sys.executable, nlog, "stop"], input=json.dumps(
+        {"cwd": "C:\\proj\\demo", "last_assistant_message": "secret text"}).encode(), timeout=20)
+    lines = open(os.path.join(os.path.dirname(nlog), "events.jsonl"), encoding="utf-8").read().splitlines()
+    rec = json.loads(lines[-1])
+    check("notify.py logs only time, kind and project", set(rec) == {"t", "kind", "project"}
+          and rec["kind"] == "done" and rec["project"] == "demo" and "secret" not in lines[-1], str(rec))
     pet.say = orig_say
     pet.cfg = {"chats": False}          # stop Bitsy's chat watcher
     pet.root.destroy()

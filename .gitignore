@@ -3,3 +3,4 @@ __pycache__/
 dist/
 config.json
 tests/_notify_test.py
+events.jsonl

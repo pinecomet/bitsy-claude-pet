@@ -171,6 +171,84 @@ def set_clipboard(shot, png=None, owner=None):
         user32.CloseClipboard()
 
 
+def set_clipboard_text(text, owner=None):
+    """Puts plain text (CF_UNICODETEXT) on the clipboard."""
+    for _ in range(10):
+        if user32.OpenClipboard(owner):
+            break
+        time.sleep(0.05)
+    else:
+        return False
+    try:
+        user32.EmptyClipboard()
+        h = _global((text + "\0").encode("utf-16-le"))
+        if not user32.SetClipboardData(13, h):        # CF_UNICODETEXT
+            kernel32.GlobalFree(h)
+            return False
+        return True
+    finally:
+        user32.CloseClipboard()
+
+
+def press(*vks):
+    """Presses a key combination, e.g. press(0x11, 0x56) = Ctrl+V; press(0x0D) = Enter."""
+    for vk in vks:
+        user32.keybd_event(vk, 0, 0, 0)
+    for vk in reversed(vks):
+        user32.keybd_event(vk, 0, 2, 0)
+
+
+def claude_in_front():
+    hwnd = claude_window()
+    return bool(hwnd) and user32.GetForegroundWindow() == hwnd
+
+
+class AskBox:
+    """Small box after snipping: type a question for Claude.
+    Enter = done(text), Esc = done(None)."""
+    BORDER, INK, SUB = "#D97757", "#1B1B1B", "#8A8A8A"
+
+    def __init__(self, root, x, y, title, hint, done):
+        self.done = done
+        self.w = tk.Toplevel(root)
+        self.w.overrideredirect(True)
+        self.w.attributes("-topmost", True)
+        f = tk.Frame(self.w, bg="white", highlightthickness=2, highlightbackground=self.BORDER,
+                     highlightcolor=self.BORDER, padx=10, pady=8)
+        f.pack()
+        tk.Label(f, text=title, bg="white", fg=self.BORDER, font=("Segoe UI", 9, "bold"),
+                 anchor="w").pack(fill="x")
+        self.e = tk.Entry(f, width=46, font=("Segoe UI", 11), relief="flat", bg="#F5F3EF",
+                          fg=self.INK, insertbackground=self.INK)
+        self.e.pack(fill="x", pady=(4, 4), ipady=5)
+        tk.Label(f, text=hint, bg="white", fg=self.SUB, font=("Segoe UI", 8),
+                 anchor="w").pack(fill="x")
+        self.e.bind("<Return>", lambda e: self.finish(self.e.get().strip()))
+        self.e.bind("<Escape>", lambda e: self.finish(None))
+        self.w.update_idletasks()
+        ww, wh = self.w.winfo_reqwidth(), self.w.winfo_reqheight()
+        ml, mt, mr, mb = monitor_rect_at(int(x), int(y))
+        x = max(ml + 8, min(int(x) - ww // 2, mr - ww - 8))
+        y = max(mt + 8, min(int(y), mb - wh - 60))
+        self.w.geometry("+%d+%d" % (x, y))
+        self.w.after(30, self.grab_focus)
+
+    def grab_focus(self):
+        hwnd = user32.GetAncestor(self.w.winfo_id(), 2)
+        user32.keybd_event(0x12, 0, 0, 0)               # tap Alt: Windows then allows the switch
+        user32.SetForegroundWindow(hwnd)
+        user32.keybd_event(0x12, 0, 2, 0)
+        self.w.focus_force()
+        self.e.focus_set()
+
+    def finish(self, text):
+        try:
+            self.w.destroy()
+        except tk.TclError:
+            pass
+        self.done(text)
+
+
 def claude_window():
     return user32.FindWindowW("Chrome_WidgetWin_1", "Claude")
 
