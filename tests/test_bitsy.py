@@ -166,6 +166,9 @@ def bitsy_tests(self):
 
     # 3. chat watcher (fake Claude window: busy -> done)
     got = []
+    # reset the watcher first: with chats off it forgets an earlier 'busy' state
+    pet.cfg = {"level": "all", "chats": False, "usage_warn": False}
+    pump(pet, 3)
     pet.notify = lambda msg: got.append(msg) if msg.get("source") == "chat" else None
     fake.i = 0
     pet.cfg = {"level": "all", "chats": True}
