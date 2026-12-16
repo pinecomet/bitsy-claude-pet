@@ -375,6 +375,38 @@ def bitsy_tests(self):
     check("Every language has every text", all(len(v) == 10 for v in tmod._T.values()))
     missing = [k for k, v in tmod._T.items() for i, t in enumerate(v) if k.count("{") != t.count("{")]
     check("Translations keep the {0} placeholders", not missing, str(missing[:3]))
+
+    # ----- snip to Claude (no real screen, clipboard or Claude window touched) -----
+    import snip, zlib, struct, tempfile
+    shot = snip.Shot(10, 20, 4, 3, bytes(range(48)))
+    part = shot.crop(11, 21, 13, 23)
+    check("Snip: crop uses desktop coordinates", (part.x, part.y, part.w, part.h) == (11, 21, 2, 2)
+          and part.bgra[:4] == shot.bgra[20:24], str((part.x, part.y, part.w, part.h)))
+    check("Snip: crop is clamped to the screen", shot.crop(0, 0, 999, 999).w == 4)
+    png = snip.to_png(shot)
+    ln = struct.unpack(">I", png[33:37])[0]
+    raw = zlib.decompress(png[41:41 + ln])
+    check("Snip: PNG is valid", png[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) == 3 * (1 + 4 * 3)
+          and raw[1:4] == bytes([2, 1, 0]))                       # BGRA -> RGB
+    dib = snip.to_dib(shot)
+    check("Snip: clipboard bitmap is bottom-up", len(dib) == 40 + 48 and dib[40:56] == shot.bgra[32:48])
+    check("Snip: dimmed preview is darker", shot.ppm(0.5).split(b"\n", 1)[1][2] == shot.rgb()[2] // 2)
+    pet.cfg.update(snip_paste=False, snip_save=True, lang="en")
+    said.clear()
+    pet.say = lambda t, x: said.append((t, x))
+    real = (snip.set_clipboard, snip.save_png)
+    saved = []
+    snip.set_clipboard = lambda s, p=None, owner=None: True
+    snip.save_png = lambda p, folder=None: saved.append(len(p)) or os.path.join(tempfile.gettempdir(), "x.png")
+    pet.snipping = True
+    pet._snip_done(shot, (11, 21, 13, 23))
+    check("Snip: copied, saved and Bitsy tells you", not pet.snipping and saved and said
+          and said[-1][1].startswith("Copied."), str(said[-1:]))
+    said.clear()
+    pet._snip_done(shot, None)
+    check("Snip: Esc cancels quietly", not said)
+    snip.set_clipboard, snip.save_png = real
+    pet.say = orig_say
     pet.cfg = {"chats": False}          # stop Bitsy's chat watcher
     pet.root.destroy()
 

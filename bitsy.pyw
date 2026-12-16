@@ -4,6 +4,7 @@ Controls:
   - short click (or right-click): command menu
   - drag: pick him up and throw him; falling from high up opens his parachute
   - Ctrl+Alt+P: send him away, or bring him back
+  - Ctrl+Alt+S: snip part of the screen and hand it to Claude
   - start this file again while he is running: he comes back
   - notifications: send JSON {"title": ..., "text": ...} to 127.0.0.1:47999
     and he says it in a speech bubble (click the cross to close it)
@@ -25,6 +26,10 @@ import tkinter as tk
 
 from translations import LANGUAGES, tr
 from ctypes import wintypes
+try:
+    import snip                      # Snip to Claude (Ctrl+Alt+S)
+except Exception:                    # file missing or not Windows: the feature is simply off
+    snip = None
 
 # pythonw has no console: give print output a safe place to go
 if sys.stdout is None or sys.stderr is None:
@@ -788,6 +793,8 @@ class Pet:
         self.leaving = False
         self.hidden = False
         self.hotkey_was = False
+        self.snip_key_was = False
+        self.snipping = False
         self.last_drag = None
         self.action = None
         self.act_t = 0
@@ -900,6 +907,10 @@ class Pet:
         T = self.T
         m = tk.Menu(self.root, tearoff=0, font=("Segoe UI", 10))
         here = self.nearest_mon(self.cx)
+        if snip is not None:
+            m.add_command(label=T("Snip to Claude  (Ctrl+Alt+S)"),
+                          command=lambda: self.root.after(150, self.start_snip))  # let the menu close first
+            m.add_separator()
         m.add_command(label=T("Come to me"), command=self.cmd_come)
         self.v_follow = tk.BooleanVar(value=self.follow)
         m.add_checkbutton(label=T("Follow my mouse"), variable=self.v_follow,
@@ -970,6 +981,16 @@ class Pet:
         nm.add_checkbutton(label=T("Celebrate when Claude is done"), variable=self.v_celebrate,
                            command=lambda: self.set_cfg(celebrate=self.v_celebrate.get()))
         m.add_cascade(label=T("Notifications"), menu=nm)
+        if snip is not None:
+            pm = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+            self.v_snip_paste = tk.BooleanVar(value=self.cfg.get("snip_paste", True))
+            pm.add_checkbutton(label=T("Paste straight into the Claude app"), variable=self.v_snip_paste,
+                               command=lambda: self.set_cfg(snip_paste=self.v_snip_paste.get()))
+            self.v_snip_save = tk.BooleanVar(value=self.cfg.get("snip_save", True))
+            pm.add_checkbutton(label=T("Keep a copy in Pictures\\Bitsy snips"), variable=self.v_snip_save,
+                               command=lambda: self.set_cfg(snip_save=self.v_snip_save.get()))
+            pm.add_command(label=T("Open snips folder"), command=self.open_snips)
+            m.add_cascade(label=T("Snip settings"), menu=pm)
         km = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         self.v_xmas = tk.StringVar(value=self.cfg.get("xmas", "auto"))
         for key, label in (("auto", "Automatic (December to 6 January)"),
@@ -1123,6 +1144,10 @@ class Pet:
             else:
                 self.leave()
         self.hotkey_was = down
+        down = key_down(0x11) and key_down(0x12) and key_down(0x53)  # Ctrl+Alt+S
+        if down and not self.snip_key_was:
+            self.start_snip()
+        self.snip_key_was = down
         while True:
             try:
                 conn, _ = self.server.accept()
@@ -1251,6 +1276,71 @@ class Pet:
     def clear_messages(self):
         self.messages.clear()
         self.next_message()
+
+    # ----- snip to Claude -----
+    def set_visible(self, on):
+        """Hides Bitsy and his bubble (without stopping him) so they are not in the snip."""
+        for w in (self.root, self.bubble):
+            if w is not None:
+                try:
+                    w.attributes("-alpha", 1.0 if on else 0.0)
+                except tk.TclError:
+                    pass
+
+    def start_snip(self):
+        if snip is None or self.snipping:
+            return
+        self.snipping = True
+        self.set_visible(False)
+        self.root.update_idletasks()
+        self.root.after(90, self._snip_capture)        # give Windows a moment to repaint
+
+    def _snip_capture(self):
+        try:
+            shot = snip.capture()
+            snip.Overlay(self.root, shot, lambda rect: self._snip_done(shot, rect),
+                         hint=self.T("Drag to snip  ·  click = whole screen  ·  Esc = cancel"))
+        except Exception:
+            self.snipping = False
+            self.set_visible(True)
+            self.say(self.T("Snip"), self.T("Could not take the snip."))
+
+    def _snip_done(self, shot, rect):
+        self.snipping = False
+        self.set_visible(True)
+        if rect is None:
+            return
+        part = shot.crop(*rect)
+        if part.w < 2 or part.h < 2:
+            return
+        try:
+            png = snip.to_png(part)
+            if self.cfg.get("snip_save", True):
+                try:
+                    snip.save_png(png)
+                except OSError:
+                    pass
+            copied = snip.set_clipboard(part, png)
+        except Exception:
+            copied = False
+        if not copied:
+            self.say(self.T("Snip"), self.T("Could not take the snip."))
+            return
+        if self.cfg.get("snip_paste", True) and snip.claude_window():
+            self.root.after(120, self._snip_paste)
+        else:
+            self.say(self.T("Snip"), self.T("Copied. Press Ctrl+V in Claude (in a terminal: Alt+V)."))
+
+    def _snip_paste(self):
+        if snip.paste_into_claude():
+            self.say(self.T("Snip"), self.T("Pasted into Claude. Type your question and send it."))
+        else:
+            self.say(self.T("Snip"), self.T("Copied. Press Ctrl+V in Claude (in a terminal: Alt+V)."))
+
+    def open_snips(self):
+        folder = os.path.join(os.path.expanduser("~"), "Pictures", "Bitsy snips")
+        os.makedirs(folder, exist_ok=True)
+        os.startfile(folder)
 
     def place_bubble(self, px, py):
         if self.bubble is None:

@@ -36,6 +36,22 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 ![Bitsy in his Santa hat next to a snowman coming alive](docs/bitsy-christmas.png)
 
 - **New Year** (automatic on 31 December and 1 January): Bitsy launches fireworks that burst above him
+- **Snip to Claude** (Ctrl+Alt+S): drag a box around anything on any monitor and the picture goes straight into the Claude app, ready for your question. No saving, no dragging files
+
+## Snip to Claude
+
+Press **Ctrl+Alt+S** (or choose *Snip to Claude* in Bitsy's menu). The screen dims and you drag a box:
+
+| Action | What happens |
+|---|---|
+| **Drag** | Snips that part of the screen (works across all monitors) |
+| **Click** | Snips the whole monitor under your mouse |
+| **Enter** | Snips the monitor under your mouse |
+| **Esc** or right-click | Cancels |
+
+The picture is put on the clipboard and, if the Claude desktop app is open, pasted into it right away: type your question and send. Using Claude Code in a terminal instead? Press **Alt+V** there to paste the image. A copy is kept in `Pictures\Bitsy snips` (you can turn that off).
+
+Settings are under **Snip settings** in the menu: *Paste straight into the Claude app*, *Keep a copy in Pictures\Bitsy snips*, *Open snips folder*. Bitsy hides himself while you snip, so he is never in the picture.
 
 ## Controls
 
@@ -46,14 +62,17 @@ To remove him, run **`uninstall.bat`** in `%USERPROFILE%\Bitsy`.
 | **Spin him around** | Spin him in a few circles while holding him and he gets dizzy |
 | **Selection box** | Drag a selection box under him while he parachutes and he lands on it. Let go and he falls further |
 | **Ctrl+Alt+P** | Sends him away, or brings him back above your mouse |
+| **Ctrl+Alt+S** | Snip part of the screen and hand it to Claude |
 
 **Command menu**
 
+- **Snip to Claude**
 - **Come to me** / **Follow my mouse** / **Jump**
 - **Screens**: *Walk across all screens*, *Stay on screen 1/2/3*, *Visit screen …*
 - **Stay here**, **Sit down**, **Go to sleep**
 - **Do a trick**: any of the tricks above, *Celebrate*, plus *Catch snowflakes* and *Build a snowman* at Christmas time and *Fireworks* at New Year
 - **Notifications**: *Only when Claude needs me*, *Also when Claude is done* or *All updates*, *Regular chats too*, and *Celebrate when Claude is done*
+- **Snip settings**: *Paste straight into the Claude app*, *Keep a copy*, *Open snips folder*
 - **Christmas** and **New Year**: *Automatic*, *Always on* or *Off*
 - **Language**: 11 languages (see below)
 - **Close all notifications**, **Go away**, **Quit**
